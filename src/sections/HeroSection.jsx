@@ -68,14 +68,14 @@ const HeroSection = () => {
           <>
             {isMobile && (
               <img
-                src="/images/hero-bg.png"
-                className="absolute bottom-40 size-full object-cover"
+                src="/images/hero-bg-2.png"
+                className="absolute  size-full object-cover"
               />
             )}
-            <img
+            {/* <img
               src="/images/hero-img.png"
               className="absolute bottom-0 left-1/2 -translate-x-1/2 object-auto"
-            />
+            /> */}
           </>
         ) : (
           <video
@@ -86,7 +86,8 @@ const HeroSection = () => {
             className="absolute inset-0 w-full h-full object-cover"
           />
         )}
-        <div className="hero-content opacity-0">
+        <div className="w-full h-28 md:hidden"></div>
+        <div className="hero-content opacity-0 ">
           <div className="overflow-hidden">
             <h1 className="hero-title">2025</h1>
           </div>
@@ -96,7 +97,7 @@ const HeroSection = () => {
             }}
             className="hero-text-scroll"
           >
-            <div className="hero-subtitle">
+            <div className="hero-subtitle ">
               {/* <h1 className="text-red">YOUTHVIBE</h1> */}
               <img src="/images/yv.png" alt="youthvibe" className="w-[600px]" />
             </div>

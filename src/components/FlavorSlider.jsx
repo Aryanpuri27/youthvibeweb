@@ -1,20 +1,62 @@
 import { useGSAP } from "@gsap/react";
 import { flavorlists } from "../constants";
 import gsap from "gsap";
-import { useRef } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useMediaQuery } from "react-responsive";
 
 const FlavorSlider = () => {
   const sliderRef = useRef();
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [touchStart, setTouchStart] = useState(0);
+  const [touchEnd, setTouchEnd] = useState(0);
 
   const isTablet = useMediaQuery({
     query: "(max-width: 1024px)",
   });
 
-  useGSAP(() => {
-    const scrollAmount = sliderRef.current.scrollWidth - window.innerWidth;
+  const isMobile = useMediaQuery({
+    query: "(max-width: 768px)",
+  });
 
-    if (!isTablet) {
+  // Handle touch events for mobile swiping
+  const handleTouchStart = (e) => {
+    setTouchStart(e.targetTouches[0].clientX);
+  };
+
+  const handleTouchMove = (e) => {
+    setTouchEnd(e.targetTouches[0].clientX);
+  };
+
+  const handleTouchEnd = () => {
+    if (!touchStart || !touchEnd) return;
+
+    const distance = touchStart - touchEnd;
+    const isLeftSwipe = distance > 50;
+    const isRightSwipe = distance < -50;
+
+    if (isLeftSwipe && currentIndex < flavorlists.length - 1) {
+      setCurrentIndex(currentIndex + 1);
+    }
+    if (isRightSwipe && currentIndex > 0) {
+      setCurrentIndex(currentIndex - 1);
+    }
+  };
+
+  // Auto-advance slides on mobile for better UX
+  useEffect(() => {
+    if (isMobile) {
+      const interval = setInterval(() => {
+        setCurrentIndex((prev) => (prev + 1) % flavorlists.length);
+      }, 4000);
+      return () => clearInterval(interval);
+    }
+  }, [isMobile, currentIndex]);
+
+  useGSAP(() => {
+    const scrollAmount = sliderRef.current?.scrollWidth - window.innerWidth;
+
+    // Only apply desktop scroll animation for large screens
+    if (!isTablet && !isMobile && scrollAmount > 0) {
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: ".flavor-section",
@@ -31,60 +73,156 @@ const FlavorSlider = () => {
       });
     }
 
-    const titleTl = gsap.timeline({
-      scrollTrigger: {
-        trigger: ".flavor-section",
-        start: "top top",
-        end: "bottom 80%",
-        scrub: true,
-      },
-    });
+    // Text animation - works for all screen sizes
+    if (!isMobile) {
+      const titleTl = gsap.timeline({
+        scrollTrigger: {
+          trigger: ".flavor-section",
+          start: "top top",
+          end: "bottom 80%",
+          scrub: true,
+        },
+      });
 
-    titleTl
-      .to(".first-text-split", {
-        xPercent: -30,
-        ease: "power1.inOut",
-      })
-      .to(
-        ".flavor-text-scroll",
-        {
-          xPercent: -22,
+      titleTl
+        .to(".first-text-split", {
+          xPercent: -30,
           ease: "power1.inOut",
-        },
-        "<"
-      )
-      .to(
-        ".second-text-split",
-        {
-          xPercent: -10,
-          ease: "power1.inOut",
-        },
-        "<"
-      );
-  });
+        })
+        .to(
+          ".flavor-text-scroll",
+          {
+            xPercent: -22,
+            ease: "power1.inOut",
+          },
+          "<"
+        )
+        .to(
+          ".second-text-split",
+          {
+            xPercent: -10,
+            ease: "power1.inOut",
+          },
+          "<"
+        );
+    }
+  }, [isTablet, isMobile]);
 
   return (
     <div ref={sliderRef} className="slider-wrapper">
-      <div className="flavors">
-        {flavorlists.map((flavor) => (
+      {isMobile ? (
+        // Mobile version with swipe functionality
+        <div
+          className="relative overflow-hidden w-full h-[60vh]"
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+        >
           <div
-            key={flavor.name}
-            className={`relative z-30 lg:w-[50vw] w-96 lg:h-[70vh] md:w-[90vw] md:h-[50vh] h-80 flex-none ${flavor.rotation}`}
+            className="flex transition-transform duration-500 ease-in-out h-full"
+            style={{
+              transform: `translateX(-${currentIndex * 100}%)`,
+            }}
           >
-            <img
-              src={`${flavor.src}`}
-              alt=""
-              className="absolute bottom-0 object-cover size-full"
-            />
-
-            {/* <img src={flavor.src} alt="" className="drinks" /> */}
-
-            {/* <img src={flavor.src} alt="" className="elements" /> */}
-
-            <h1>{flavor.name}</h1>
+            {flavorlists.map((flavor) => (
+              <div
+                key={flavor.name}
+                className="flex-none w-full h-full relative flex items-center justify-center"
+              >
+                <div className="relative w-80 h-96 mx-auto">
+                  <img
+                    src={flavor.src}
+                    alt={flavor.name}
+                    className="absolute bottom-0 object-cover w-full h-full rounded-2xl shadow-2xl"
+                  />
+                  <h1 className="absolute bottom-5 left-5 text-milk text-2xl font-semibold uppercase tracking-tighter bg-black bg-opacity-50 px-4 py-2 rounded-lg">
+                    {flavor.name}
+                  </h1>
+                </div>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
+
+          {/* Mobile indicators */}
+          <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex space-x-2">
+            {flavorlists.map((_, index) => (
+              <button
+                key={index}
+                onClick={() => setCurrentIndex(index)}
+                className={`w-3 h-3 rounded-full transition-all duration-300 ${
+                  index === currentIndex
+                    ? "bg-white scale-125"
+                    : "bg-white bg-opacity-50"
+                }`}
+              />
+            ))}
+          </div>
+
+          {/* Mobile navigation arrows */}
+          <button
+            onClick={() => setCurrentIndex(Math.max(0, currentIndex - 1))}
+            className="absolute left-4 top-1/2 transform -translate-y-1/2 bg-black bg-opacity-50 text-white p-2 rounded-full disabled:opacity-30"
+            disabled={currentIndex === 0}
+          >
+            <svg
+              className="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M15 19l-7-7 7-7"
+              />
+            </svg>
+          </button>
+
+          <button
+            onClick={() =>
+              setCurrentIndex(
+                Math.min(flavorlists.length - 1, currentIndex + 1)
+              )
+            }
+            className="absolute right-4 top-1/2 transform -translate-y-1/2 bg-black bg-opacity-50 text-white p-2 rounded-full disabled:opacity-30"
+            disabled={currentIndex === flavorlists.length - 1}
+          >
+            <svg
+              className="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M9 5l7 7-7 7"
+              />
+            </svg>
+          </button>
+        </div>
+      ) : (
+        // Desktop/Tablet version
+        <div className="flavors">
+          {flavorlists.map((flavor) => (
+            <div
+              key={flavor.name}
+              className={`relative z-30 lg:w-[50vw] w-96 lg:h-[70vh] md:w-[90vw] md:h-[50vh] h-80 flex-none ${flavor.rotation}`}
+            >
+              <img
+                src={flavor.src}
+                alt={flavor.name}
+                className="absolute bottom-0 object-cover size-full"
+              />
+              <h1 className="absolute md:bottom-10 md:left-10 bottom-5 left-5 text-milk md:text-6xl text-3xl font-semibold uppercase tracking-tighter">
+                {flavor.name}
+              </h1>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
