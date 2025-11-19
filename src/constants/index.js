@@ -38,11 +38,11 @@ const flavorlists = [
 ];
 
 const nutrientLists = [
-  { label: "Performers", amount: "Over 100" },
-  { label: "Dance Crews", amount: "15+" },
-  { label: "Stage Plays", amount: "30+" },
-  { label: "Fashion Artists", amount: "50" },
-  { label: "Artworks", amount: "1000+" },
+  { label: "Performers", amount: "100+" },
+  { label: "Colleges", amount: "10+" },
+  { label: "Stage Plays", amount: "20+" },
+  { label: "Fashion Artists", amount: "40+" },
+  { label: "And", amount: "More" },
 ];
 
 const cards = [
