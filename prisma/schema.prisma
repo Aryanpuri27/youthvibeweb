@@ -1,0 +1,487 @@
+// YouthVibe 2026 Registration - Prisma Schema
+// https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum RegistrationStatus {
+  DRAFT
+  SUBMITTED
+  PAID
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ORGANIZER
+  JUDGE
+  VOLUNTEER
+}
+
+// ============================================
+// MODELS
+// ============================================
+
+// Manager/Team Leader - Registers first with email/password, then creates teams
+model Manager {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  password        String
+  name            String
+  phone           String
+  whatsapp        String?
+  collegeName     String
+  gender          String   @default("male")
+  
+  // Documents (S3)
+  idCardUrl       String?
+  bonafideUrl     String?
+  
+  isActive        Boolean  @default(true)
+  emailVerified   Boolean  @default(false)
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relationships
+  teams           Team[]
+  payments        Payment[]
+
+  @@index([email])
+  @@index([collegeName])
+}
+
+// Team - Created by Manager, can register for multiple competitions
+model Team {
+  id                 String             @id @default(uuid())
+  managerId          String
+  teamName           String
+  teamLogoUrl        String?
+  
+  status             RegistrationStatus @default(DRAFT)
+  registrationCode   String?            @unique
+  
+  // Timestamps
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  submittedAt        DateTime?
+  
+  // Relationships
+  manager            Manager            @relation(fields: [managerId], references: [id], onDelete: Cascade)
+  members            TeamMember[]
+  competitions       TeamCompetition[]
+  scores             JudgeScore[]
+
+  @@unique([managerId, teamName])
+  @@index([managerId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Junction table for Team <-> Competition (many-to-many)
+model TeamCompetition {
+  id              String        @id @default(uuid())
+  teamId          String
+  competition     String        // music, dance, technical, arts, fashion, gaming, drama, sports
+  
+  // Competition-specific data
+  performanceTitle String?
+  performanceType  String?      // solo, duet, group, etc.
+  
+  // Payment tracking per competition
+  paymentStatus   PaymentStatus @default(PENDING)
+  amount          Float         @default(0)
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  team            Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, competition])
+  @@index([teamId])
+  @@index([competition])
+  @@index([paymentStatus])
+}
+
+model TeamMember {
+  id        String   @id @default(uuid())
+  teamId    String
+  name      String
+  email     String
+  phone     String
+  whatsapp  String
+  gender    String   @default("male")
+  role      String?  // Role/position in team
+  
+  createdAt DateTime @default(now())
+  
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  @@index([teamId])
+  @@index([email])
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  managerId     String
+  teamId        String?       // Optional - payment can be for multiple teams
+  transactionId String        @unique
+  amount        Float
+  currency      String        @default("INR")
+  gateway       String        @default("razorpay")
+  status        PaymentStatus @default(PENDING)
+  payloadJson   Json?         // Store raw payment gateway response
+  
+  // Track which competitions are paid
+  competitionIds String[]     // Array of TeamCompetition IDs included in this payment
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  manager       Manager       @relation(fields: [managerId], references: [id], onDelete: Cascade)
+
+  @@index([managerId])
+  @@index([teamId])
+  @@index([status])
+}
+
+model JudgeScore {
+  id           String   @id @default(uuid())
+  teamId       String
+  judgeId      String
+  competition  String   // Which competition this score is for
+  round        Int      @default(1)
+  
+  // Scoring criteria
+  creativity   Float    @default(0)
+  technique    Float    @default(0)
+  presentation Float    @default(0)
+  teamwork     Float    @default(0)
+  overall      Float    @default(0)
+  
+  remarks      String?
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  team         Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  judge        Admin    @relation(fields: [judgeId], references: [id])
+
+  @@unique([teamId, judgeId, competition, round])
+  @@index([teamId])
+  @@index([judgeId])
+  @@index([competition])
+}
+
+model Event {
+  id            String    @id @default(uuid())
+  name          String
+  slug          String    @unique
+  description   String?
+  
+  maxTeamSize   Int       @default(40)
+  minTeamSize   Int       @default(2)
+  basePrice     Float     @default(500)
+  pricePerMember Float    @default(50)
+  
+  startDate     DateTime?
+  endDate       DateTime?
+  
+  isActive      Boolean   @default(true)
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([slug])
+  @@index([isActive])
+}
+
+model Admin {
+  id        String    @id @default(uuid())
+  email     String    @unique
+  password  String
+  name      String
+  role      AdminRole @default(VOLUNTEER)
+  
+  isActive  Boolean   @default(true)
+  
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  
+  scores    JudgeScore[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model OtpVerification {
+  id        String   @id @default(uuid())
+  email     String
+  otp       String
+  verified  Boolean  @default(false)
+  expiresAt DateTime
+  
+  createdAt DateTime @default(now())
+
+  @@index([email, otp])
+  @@index([expiresAt])
+}
+
+// Announcement model for admin announcements
+model Announcement {
+  id        String   @id @default(uuid())
+  title     String
+  content   String
+  category  String   @default("ALL")  // ALL, MUSIC, DANCE, TECHNICAL, ARTS, FASHION, GAMING, DRAMA, SPORTS
+  priority  String   @default("NORMAL") // LOW, NORMAL, HIGH, URGENT
+  isActive  Boolean  @default(true)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([category])
+  @@index([priority])
+}
+
+// Activity Log for admin actions
+model ActivityLog {
+  id         String   @id @default(uuid())
+  action     String
+  entityType String
+  entityId   String?
+  adminId    String?
+  details    String?  // JSON string with extra details
+  
+  createdAt  DateTime @default(now())
+
+  @@index([adminId])
+  @@index([entityType])
+  @@index([createdAt])
+}
+  projectDocUrl     String?    // For technical submissions
+  
+  // Competition specific details (stored as JSON for flexibility)
+  competitionDetails Json?     // Stores competition-specific form data
+  
+  // Registration status
+  status            RegistrationStatus @default(DRAFT)
+  paymentStatus     PaymentStatus      @default(PENDING)
+  registrationCode  String?            @unique
+  
+  // Timestamps
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  lastEditTimestamp DateTime @default(now())
+  
+  // Relations
+  members           TeamMember[]
+  payments          Payment[]
+  judgeScores       JudgeScore[]
+  
+  // Indexes for faster queries
+  @@unique([leaderId, competition])
+  @@index([status])
+  @@index([competition])
+  @@index([leaderId])
+  @@index([registrationCode])
+}
+
+// Team members
+model TeamMember {
+  id          String   @id @default(uuid())
+  teamId      String
+  
+  name        String
+  email       String
+  phone       String
+  whatsapp    String
+  gender      String?
+  studentId   String?
+  department  String?
+  
+  createdAt   DateTime @default(now())
+  
+  // Relations
+  team        Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  
+  @@index([teamId])
+  @@index([email])
+}
+
+// Payment records
+model Payment {
+  id            String        @id @default(uuid())
+  teamId        String
+  
+  transactionId String        @unique
+  amount        Decimal       @db.Decimal(10, 2)
+  gateway       String        // razorpay, stripe, etc.
+  status        PaymentStatus @default(PENDING)
+  payloadJson   Json?         // Raw payment gateway response
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  // Relations
+  team          Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  
+  @@index([teamId])
+  @@index([transactionId])
+}
+
+// Judge scores (for future use)
+model JudgeScore {
+  id        String   @id @default(uuid())
+  teamId    String
+  eventId   String
+  judgeId   String
+  
+  points    Int
+  feedback  String?
+  
+  createdAt DateTime @default(now())
+  
+  // Relations
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  event     Event    @relation(fields: [eventId], references: [id])
+  judge     Admin    @relation(fields: [judgeId], references: [id])
+  
+  @@unique([teamId, eventId, judgeId])
+  @@index([teamId])
+  @@index([eventId])
+}
+
+// Events/competitions - detailed event management
+model Event {
+  id          String   @id @default(uuid())
+  name        String
+  category    String   // music, dance, technical, arts, gaming, fashion
+  description String?
+  rules       String?  // Competition rules
+  venue       String?
+  startTime   DateTime?
+  endTime     DateTime?
+  maxTeams    Int      @default(50)
+  minMembers  Int      @default(1)
+  maxMembers  Int      @default(20)
+  entryFee    Decimal  @db.Decimal(10, 2) @default(0)
+  prizePool   String?
+  isActive    Boolean  @default(true)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  scores      JudgeScore[]
+  
+  @@index([category])
+  @@index([isActive])
+}
+
+// Admin users (organizers, judges)
+model Admin {
+  id        String    @id @default(uuid())
+  email     String    @unique
+  name      String
+  role      AdminRole @default(ORGANIZER)
+  password  String    // Hashed password
+  avatar    String?   // Profile image URL
+  phone     String?
+  
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  
+  // Relations
+  scores    JudgeScore[]
+  activityLogs AdminActivityLog[]
+  
+  @@index([role])
+}
+
+// Admin Activity Log - track admin actions
+model AdminActivityLog {
+  id          String   @id @default(uuid())
+  adminId     String
+  action      String   // CREATE, UPDATE, DELETE, APPROVE, REJECT, etc.
+  entityType  String   // TEAM, EVENT, PAYMENT, etc.
+  entityId    String?
+  description String?
+  metadata    Json?
+  
+  createdAt   DateTime @default(now())
+  
+  admin       Admin    @relation(fields: [adminId], references: [id])
+  
+  @@index([adminId])
+  @@index([entityType])
+  @@index([createdAt])
+}
+
+// Announcements for teams
+model Announcement {
+  id          String   @id @default(uuid())
+  title       String
+  content     String
+  category    String?  // ALL, MUSIC, DANCE, etc.
+  priority    String   @default("NORMAL") // LOW, NORMAL, HIGH, URGENT
+  isActive    Boolean  @default(true)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@index([isActive])
+  @@index([category])
+}
+
+// OTP verification for email login
+model OtpVerification {
+  id        String   @id @default(uuid())
+  email     String
+  otp       String
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  
+  createdAt DateTime @default(now())
+  
+  @@index([email, otp])
+}
+
+// Enums
+enum RegistrationStatus {
+  DRAFT
+  SUBMITTED
+  PAID
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  ORGANIZER
+  JUDGE
+  COORDINATOR
+}
