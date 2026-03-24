@@ -113,7 +113,7 @@ const ChatBox = () => {
         {/* Tooltip */}
         {!isOpen && (
           <div
-            className="bg-gradient-to-r from-violet-600 to-indigo-600 text-white px-4 py-2 rounded-2xl rounded-br-sm shadow-lg shadow-violet-500/25 text-sm font-medium"
+            className="bg-gradient-to-r from-amber-600 to-orange-600 text-white px-4 py-2 rounded-2xl rounded-br-sm shadow-lg shadow-amber-500/25 text-sm font-medium"
             style={{ animation: "fadeInUp 0.5s ease-out" }}
           >
             <span className="flex items-center gap-2">
@@ -132,13 +132,13 @@ const ChatBox = () => {
           className={`group relative w-16 h-16 rounded-2xl shadow-2xl flex items-center justify-center transition-all duration-500 transform ${
             isOpen
               ? "bg-gradient-to-br from-slate-800 to-slate-900 rotate-0 scale-100"
-              : "bg-gradient-to-br from-violet-600 via-purple-600 to-indigo-600 hover:scale-110 hover:shadow-violet-500/40"
+              : "bg-gradient-to-br from-amber-500 via-orange-500 to-amber-600 hover:scale-110 hover:shadow-amber-500/40"
           }`}
           aria-label={isOpen ? "Close chat" : "Open chat"}
         >
           {/* Glow effect */}
           {!isOpen && (
-            <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-600 blur-xl opacity-50 group-hover:opacity-75 transition-opacity" />
+            <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-500 blur-xl opacity-50 group-hover:opacity-75 transition-opacity" />
           )}
 
           <div className="relative z-10 transition-transform duration-300">
@@ -189,7 +189,7 @@ const ChatBox = () => {
           {/* Header */}
           <div className="relative overflow-hidden">
             {/* Gradient Background */}
-            <div className="absolute inset-0 bg-gradient-to-r from-violet-600 via-purple-600 to-indigo-600" />
+            <div className="absolute inset-0 bg-gradient-to-r from-amber-600 via-orange-500 to-amber-600" />
             <div
               className="absolute inset-0 opacity-30"
               style={{
@@ -256,14 +256,14 @@ const ChatBox = () => {
                 }}
               >
                 {msg.role === "assistant" && (
-                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-500 flex items-center justify-center mr-2 flex-shrink-0 shadow-lg shadow-violet-500/20">
+                  <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center mr-2 flex-shrink-0 shadow-lg shadow-amber-500/20">
                     <span className="text-sm">✨</span>
                   </div>
                 )}
                 <div
                   className={`max-w-[80%] px-4 py-3 text-sm leading-relaxed ${
                     msg.role === "user"
-                      ? "bg-gradient-to-r from-violet-600 to-indigo-600 text-white rounded-2xl rounded-br-md shadow-lg shadow-violet-500/20"
+                      ? "bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-2xl rounded-br-md shadow-lg shadow-amber-500/20"
                       : "bg-white/10 backdrop-blur-sm text-white/90 rounded-2xl rounded-bl-md border border-white/10"
                   }`}
                 >
@@ -280,21 +280,21 @@ const ChatBox = () => {
                 className="flex justify-start"
                 style={{ animation: "fadeIn 0.3s ease-out" }}
               >
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-500 flex items-center justify-center mr-2 flex-shrink-0">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 flex items-center justify-center mr-2 flex-shrink-0">
                   <span className="text-sm">✨</span>
                 </div>
                 <div className="bg-white/10 backdrop-blur-sm px-5 py-4 rounded-2xl rounded-bl-md border border-white/10">
                   <div className="flex items-center gap-1.5">
                     <div
-                      className="w-2 h-2 bg-violet-400 rounded-full animate-bounce"
+                      className="w-2 h-2 bg-amber-400 rounded-full animate-bounce"
                       style={{ animationDelay: "0ms" }}
                     />
                     <div
-                      className="w-2 h-2 bg-purple-400 rounded-full animate-bounce"
+                      className="w-2 h-2 bg-orange-400 rounded-full animate-bounce"
                       style={{ animationDelay: "150ms" }}
                     />
                     <div
-                      className="w-2 h-2 bg-indigo-400 rounded-full animate-bounce"
+                      className="w-2 h-2 bg-amber-500 rounded-full animate-bounce"
                       style={{ animationDelay: "300ms" }}
                     />
                   </div>
@@ -316,7 +316,7 @@ const ChatBox = () => {
                   <button
                     key={index}
                     onClick={() => handleQuickSuggestion(suggestion.text)}
-                    className="group px-3 py-2 text-xs bg-white/5 hover:bg-gradient-to-r hover:from-violet-600/20 hover:to-indigo-600/20 text-white/70 hover:text-white rounded-xl border border-white/10 hover:border-violet-500/30 transition-all duration-300 flex items-center gap-2"
+                    className="group px-3 py-2 text-xs bg-white/5 hover:bg-gradient-to-r hover:from-amber-600/20 hover:to-orange-600/20 text-white/70 hover:text-white rounded-xl border border-white/10 hover:border-amber-500/30 transition-all duration-300 flex items-center gap-2"
                   >
                     <span className="text-sm">{suggestion.icon}</span>
                     <span>{suggestion.text}</span>
@@ -338,13 +338,13 @@ const ChatBox = () => {
                   onKeyDown={handleKeyDown}
                   placeholder="Ask anything about YouthVibe..."
                   disabled={isLoading}
-                  className="w-full px-5 py-4 bg-white/10 rounded-2xl text-sm text-white placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-violet-500/50 focus:bg-white/15 disabled:opacity-50 transition-all border border-white/10 focus:border-violet-500/30"
+                  className="w-full px-5 py-4 bg-white/10 rounded-2xl text-sm text-white placeholder:text-white/30 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:bg-white/15 disabled:opacity-50 transition-all border border-white/10 focus:border-amber-500/30"
                 />
               </div>
               <button
                 onClick={() => handleSend()}
                 disabled={!input.trim() || isLoading}
-                className="px-5 py-4 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white rounded-2xl transition-all duration-300 disabled:opacity-30 disabled:cursor-not-allowed shadow-lg shadow-violet-500/25 hover:shadow-violet-500/40 hover:scale-105 active:scale-95"
+                className="px-5 py-4 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white rounded-2xl transition-all duration-300 disabled:opacity-30 disabled:cursor-not-allowed shadow-lg shadow-amber-500/25 hover:shadow-amber-500/40 hover:scale-105 active:scale-95"
               >
                 <svg
                   className="w-5 h-5"

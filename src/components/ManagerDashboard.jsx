@@ -10,6 +10,7 @@ import {
   getPaymentSummary,
   submitTeam,
   getTeamPaymentUrl,
+  getManagerAnnouncements,
 } from "../services/api";
 
 const COMPETITION_INFO = {
@@ -23,23 +24,37 @@ const COMPETITION_INFO = {
   sports: { icon: "🏆", name: "Sports", color: "#ffc107" },
 };
 
+const PRIORITY_STYLES = {
+  LOW: { bg: "bg-gray-100", text: "text-gray-600", border: "border-gray-300" },
+  NORMAL: { bg: "bg-blue-50", text: "text-blue-600", border: "border-blue-200" },
+  HIGH: { bg: "bg-orange-50", text: "text-orange-600", border: "border-orange-300" },
+  URGENT: { bg: "bg-red-50", text: "text-red", border: "border-red-300" },
+};
+
 const ManagerDashboard = () => {
   const navigate = useNavigate();
   const { user, logout, isManager } = useAuthStore();
   const [teams, setTeams] = useState([]);
   const [paymentSummary, setPaymentSummary] = useState(null);
+  const [announcements, setAnnouncements] = useState([]);
+  const [guidelines, setGuidelines] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("teams");
+  const [guidelineCategory, setGuidelineCategory] = useState("ALL");
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [teamsRes, summaryRes] = await Promise.all([
+      const [teamsRes, summaryRes, announcementsRes, guidelinesRes] = await Promise.all([
         getManagerTeams(),
         getPaymentSummary(),
+        getManagerAnnouncements(null, "ANNOUNCEMENT"),
+        getManagerAnnouncements(null, "GUIDELINE"),
       ]);
       setTeams(teamsRes.teams || []);
       setPaymentSummary(summaryRes.summary || null);
+      setAnnouncements(announcementsRes.announcements || []);
+      setGuidelines(guidelinesRes.announcements || []);
     } catch (error) {
       console.error("Failed to load data:", error);
       toast.error("Failed to load data");
@@ -60,31 +75,40 @@ const ManagerDashboard = () => {
   useGSAP(() => {
     if (isLoading) return;
 
-    gsap.from(".dashboard-header", {
-      opacity: 0,
-      y: -20,
-      duration: 0.6,
-      ease: "power2.out",
-    });
+    gsap.fromTo(".dashboard-header", 
+      { opacity: 0, y: -20 },
+      {
+        opacity: 1,
+        y: 0,
+        duration: 0.6,
+        ease: "power2.out",
+      }
+    );
 
-    gsap.from(".stat-card", {
-      opacity: 0,
-      y: 30,
-      stagger: 0.1,
-      duration: 0.5,
-      ease: "power2.out",
-      delay: 0.2,
-    });
+    gsap.fromTo(".stat-card", 
+      { opacity: 0, y: 30 },
+      {
+        opacity: 1,
+        y: 0,
+        stagger: 0.1,
+        duration: 0.5,
+        ease: "power2.out",
+        delay: 0.2,
+      }
+    );
 
-    gsap.from(".team-card", {
-      opacity: 0,
-      y: 40,
-      stagger: 0.12,
-      duration: 0.6,
-      ease: "power2.out",
-      delay: 0.4,
-    });
-  }, [isLoading]);
+    gsap.fromTo(".team-card", 
+      { opacity: 0, y: 40 },
+      {
+        opacity: 1,
+        y: 0,
+        stagger: 0.12,
+        duration: 0.6,
+        ease: "power2.out",
+        delay: 0.4,
+      }
+    );
+  }, [isLoading, activeTab]);
 
   const handleSubmitTeam = async (teamId) => {
     try {
@@ -286,10 +310,10 @@ const ManagerDashboard = () => {
         )}
 
         {/* Tabs */}
-        <div className="flex gap-1 mb-8 bg-dark-brown/5 p-1 rounded-xl w-fit">
+        <div className="flex gap-1 mb-8 bg-dark-brown/5 p-1 rounded-xl w-fit overflow-x-auto">
           <button
             onClick={() => setActiveTab("teams")}
-            className={`px-5 py-2.5 rounded-lg font-medium text-sm transition-all ${
+            className={`px-5 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
               activeTab === "teams"
                 ? "bg-dark-brown text-milk shadow-sm"
                 : "text-dark-brown/60 hover:text-dark-brown"
@@ -299,13 +323,47 @@ const ManagerDashboard = () => {
           </button>
           <button
             onClick={() => setActiveTab("payments")}
-            className={`px-5 py-2.5 rounded-lg font-medium text-sm transition-all ${
+            className={`px-5 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
               activeTab === "payments"
                 ? "bg-dark-brown text-milk shadow-sm"
                 : "text-dark-brown/60 hover:text-dark-brown"
             }`}
           >
-            Payment Summary
+            Payments
+          </button>
+          <button
+            onClick={() => setActiveTab("announcements")}
+            className={`px-5 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap flex items-center gap-2 ${
+              activeTab === "announcements"
+                ? "bg-dark-brown text-milk shadow-sm"
+                : "text-dark-brown/60 hover:text-dark-brown"
+            }`}
+          >
+            📢 Announcements
+            {announcements.length > 0 && (
+              <span className={`px-1.5 py-0.5 text-xs rounded-full ${
+                activeTab === "announcements" ? "bg-milk/20 text-milk" : "bg-dark-brown/10 text-dark-brown"
+              }`}>
+                {announcements.length}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={() => setActiveTab("guidelines")}
+            className={`px-5 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap flex items-center gap-2 ${
+              activeTab === "guidelines"
+                ? "bg-dark-brown text-milk shadow-sm"
+                : "text-dark-brown/60 hover:text-dark-brown"
+            }`}
+          >
+            📋 Guidelines
+            {guidelines.length > 0 && (
+              <span className={`px-1.5 py-0.5 text-xs rounded-full ${
+                activeTab === "guidelines" ? "bg-milk/20 text-milk" : "bg-dark-brown/10 text-dark-brown"
+              }`}>
+                {guidelines.length}
+              </span>
+            )}
           </button>
         </div>
 
@@ -493,6 +551,188 @@ const ManagerDashboard = () => {
                 ₹{paymentSummary.totalAmount}
               </span>
             </div>
+          </div>
+        )}
+
+        {/* Announcements Tab */}
+        {activeTab === "announcements" && (
+          <div className="space-y-4">
+            {announcements.length === 0 ? (
+              <div className="team-card bg-white rounded-2xl p-12 text-center shadow-sm border border-dark-brown/5">
+                <div className="w-20 h-20 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <span className="text-4xl">📢</span>
+                </div>
+                <h3 className="text-2xl font-bold text-dark-brown mb-3">
+                  No Announcements
+                </h3>
+                <p className="text-dark-brown/60 font-paragraph max-w-md mx-auto">
+                  There are no announcements at the moment. Check back later for updates about YouthVibe 2026.
+                </p>
+              </div>
+            ) : (
+              announcements.map((announcement) => {
+                const priorityStyle = PRIORITY_STYLES[announcement.priority] || PRIORITY_STYLES.NORMAL;
+                return (
+                  <div
+                    key={announcement.id}
+                    className={`team-card bg-white rounded-2xl p-6 shadow-sm border-2 ${priorityStyle.border} hover:shadow-md transition-all`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-4">
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <h3 className="text-lg font-bold text-dark-brown">
+                          {announcement.title}
+                        </h3>
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${priorityStyle.bg} ${priorityStyle.text}`}>
+                          {announcement.priority}
+                        </span>
+                        {announcement.category !== "ALL" && (
+                          <span className="px-2 py-0.5 bg-dark-brown/10 text-dark-brown/70 rounded-full text-xs font-medium">
+                            {COMPETITION_INFO[announcement.category.toLowerCase()]?.icon || "📋"} {announcement.category}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-dark-brown/40 text-xs font-paragraph whitespace-nowrap">
+                        {new Date(announcement.createdAt).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-dark-brown/70 font-paragraph leading-relaxed whitespace-pre-wrap">
+                      {announcement.content}
+                    </p>
+                    {announcement.attachmentUrl && (
+                      <div className="mt-4 pt-4 border-t border-dark-brown/10">
+                        <a
+                          href={announcement.attachmentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 px-4 py-2 bg-dark-brown/5 hover:bg-dark-brown/10 rounded-lg transition-colors text-dark-brown font-medium text-sm"
+                        >
+                          <span>📎</span>
+                          <span>{announcement.attachmentName || "Download Attachment"}</span>
+                          <span className="text-dark-brown/40">↗</span>
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* Guidelines Tab */}
+        {activeTab === "guidelines" && (
+          <div className="space-y-6">
+            {/* Category Filter */}
+            <div className="flex gap-2 flex-wrap">
+              <button
+                onClick={() => setGuidelineCategory("ALL")}
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                  guidelineCategory === "ALL"
+                    ? "bg-dark-brown text-milk"
+                    : "bg-dark-brown/5 text-dark-brown/60 hover:bg-dark-brown/10"
+                }`}
+              >
+                All Events
+              </button>
+              {Object.entries(COMPETITION_INFO).map(([key, info]) => (
+                <button
+                  key={key}
+                  onClick={() => setGuidelineCategory(key.toUpperCase())}
+                  className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-2 ${
+                    guidelineCategory === key.toUpperCase()
+                      ? "bg-dark-brown text-milk"
+                      : "bg-dark-brown/5 text-dark-brown/60 hover:bg-dark-brown/10"
+                  }`}
+                >
+                  <span>{info.icon}</span>
+                  <span className="hidden sm:inline">{info.name}</span>
+                </button>
+              ))}
+            </div>
+
+            {/* Guidelines List */}
+            {(() => {
+              const filteredGuidelines = guidelineCategory === "ALL" 
+                ? guidelines 
+                : guidelines.filter(g => g.category === guidelineCategory || g.category === "ALL");
+              
+              if (filteredGuidelines.length === 0) {
+                return (
+                  <div className="team-card bg-white rounded-2xl p-12 text-center shadow-sm border border-dark-brown/5">
+                    <div className="w-20 h-20 bg-teal-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                      <span className="text-4xl">📋</span>
+                    </div>
+                    <h3 className="text-2xl font-bold text-dark-brown mb-3">
+                      No Guidelines {guidelineCategory !== "ALL" ? `for ${COMPETITION_INFO[guidelineCategory.toLowerCase()]?.name || guidelineCategory}` : ""}
+                    </h3>
+                    <p className="text-dark-brown/60 font-paragraph max-w-md mx-auto">
+                      Guidelines for this competition will be posted soon. Please check back later.
+                    </p>
+                  </div>
+                );
+              }
+              
+              return (
+                <div className="space-y-4">
+                  {filteredGuidelines.map((guideline) => (
+                    <div
+                      key={guideline.id}
+                      className="team-card bg-white rounded-2xl p-6 shadow-sm border border-teal-200 hover:shadow-md transition-all"
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 mb-4">
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <div className="w-10 h-10 bg-teal-100 rounded-xl flex items-center justify-center">
+                            {guideline.category !== "ALL" 
+                              ? <span className="text-xl">{COMPETITION_INFO[guideline.category.toLowerCase()]?.icon || "📋"}</span>
+                              : <span className="text-xl">📋</span>
+                            }
+                          </div>
+                          <div>
+                            <h3 className="text-lg font-bold text-dark-brown">
+                              {guideline.title}
+                            </h3>
+                            {guideline.category !== "ALL" && (
+                              <span className="text-sm text-dark-brown/50">
+                                {COMPETITION_INFO[guideline.category.toLowerCase()]?.name || guideline.category}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-dark-brown/40 text-xs font-paragraph whitespace-nowrap">
+                          Updated: {new Date(guideline.updatedAt || guideline.createdAt).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-dark-brown/70 font-paragraph leading-relaxed whitespace-pre-wrap mb-4">
+                        {guideline.content}
+                      </p>
+                      {guideline.attachmentUrl && (
+                        <a
+                          href={guideline.attachmentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-3 px-5 py-3 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl transition-colors text-teal-700 font-bold text-sm"
+                        >
+                          <span className="text-lg">📄</span>
+                          <div className="text-left">
+                            <p className="text-dark-brown font-medium">{guideline.attachmentName || "Download Guidelines"}</p>
+                            <p className="text-xs text-dark-brown/50">Click to download</p>
+                          </div>
+                          <span className="ml-2 text-teal-600">↓</span>
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         )}
       </main>

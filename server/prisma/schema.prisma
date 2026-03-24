@@ -6,8 +6,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ============================================
@@ -113,6 +114,7 @@ model TeamCompetition {
   updatedAt       DateTime      @updatedAt
   
   team            Team          @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  members         TeamMember[]  // Members registered for this competition
 
   @@unique([teamId, competition])
   @@index([teamId])
@@ -121,25 +123,28 @@ model TeamCompetition {
 }
 
 model TeamMember {
-  id           String   @id @default(uuid())
-  teamId       String
-  name         String
-  email        String
-  phone        String
-  whatsapp     String
-  gender       String   @default("male")
-  role         String?  // Role/position in team
-  isTeamLeader Boolean  @default(false)
+  id                String           @id @default(uuid())
+  teamId            String
+  teamCompetitionId String?          // Links to specific competition (optional for backwards compatibility)
+  name              String
+  email             String
+  phone             String
+  whatsapp          String
+  gender            String           @default("male")
+  role              String?          // Role/position in team
+  isTeamLeader      Boolean          @default(false)
   
   // Documents for team leader (S3 URLs)
-  idCardUrl    String?
-  bonafideUrl  String?
+  idCardUrl         String?
+  bonafideUrl       String?
   
-  createdAt    DateTime @default(now())
+  createdAt         DateTime         @default(now())
   
-  team         Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  team              Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  teamCompetition   TeamCompetition? @relation(fields: [teamCompetitionId], references: [id], onDelete: SetNull)
 
   @@index([teamId])
+  @@index([teamCompetitionId])
   @@index([email])
 }
 
@@ -200,21 +205,72 @@ model Event {
   name          String
   slug          String    @unique
   description   String?
+  tagline       String?
+  icon          String?   // Emoji or icon class
+  posterUrl     String?   // S3 URL for competition poster
+  color         String?   // Theme color for the competition
   
   maxTeamSize   Int       @default(40)
   minTeamSize   Int       @default(2)
   basePrice     Float     @default(500)
   pricePerMember Float    @default(50)
+  totalPrize    String?   // e.g., "₹85,000"
   
   startDate     DateTime?
   endDate       DateTime?
   
   isActive      Boolean   @default(true)
+  sortOrder     Int       @default(0)
   
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+  
+  // Sub-events within this competition
+  subEvents     SubEvent[]
 
   @@index([slug])
+  @@index([isActive])
+  @@index([sortOrder])
+}
+
+// Sub-events within a competition (e.g., Solo Dance, Group Dance within Dance competition)
+model SubEvent {
+  id              String    @id @default(uuid())
+  eventId         String    // Parent competition
+  name            String
+  slug            String
+  tagline         String?
+  description     String?
+  posterUrl       String?   // S3 URL for event poster
+  rulebookUrl     String?   // S3 URL for downloadable rulebook PDF
+  
+  minMembers      Int       @default(1)
+  maxMembers      Int       @default(10)
+  registrationFee Float     @default(200)
+  prizePool       String?   // e.g., "₹15,000"
+  
+  date            DateTime?
+  time            String?   // e.g., "10:00 AM"
+  venue           String?
+  
+  // Coordinator info
+  coordinatorName  String?
+  coordinatorPhone String?
+  
+  // Rich content (stored as markdown/JSON)
+  guidelines      String?   @db.Text  // Markdown content for guidelines
+  judgingCriteria Json?     // Array of { name: string, weight: number }
+  
+  isActive        Boolean   @default(true)
+  sortOrder       Int       @default(0)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  event           Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, slug])
+  @@index([eventId])
   @@index([isActive])
 }
 
@@ -251,12 +307,18 @@ model OtpVerification {
 
 // Announcement model for admin announcements
 model Announcement {
-  id        String   @id @default(uuid())
-  title     String
-  content   String
-  category  String   @default("ALL")  // ALL, MUSIC, DANCE, TECHNICAL, ARTS, FASHION, GAMING, DRAMA, SPORTS
-  priority  String   @default("NORMAL") // LOW, NORMAL, HIGH, URGENT
-  isActive  Boolean  @default(true)
+  id           String   @id @default(uuid())
+  title        String
+  content      String
+  category     String   @default("ALL")  // ALL, MUSIC, DANCE, TECHNICAL, ARTS, FASHION, GAMING, DRAMA, SPORTS
+  priority     String   @default("NORMAL") // LOW, NORMAL, HIGH, URGENT
+  type         String   @default("ANNOUNCEMENT") // ANNOUNCEMENT, GUIDELINE
+  isActive     Boolean  @default(true)
+  
+  // File attachments (S3 URLs)
+  attachmentUrl  String?
+  attachmentName String?
+  attachmentType String?  // pdf, doc, image, etc.
   
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -264,6 +326,7 @@ model Announcement {
   @@index([isActive])
   @@index([category])
   @@index([priority])
+  @@index([type])
 }
 
 // Activity Log for admin actions

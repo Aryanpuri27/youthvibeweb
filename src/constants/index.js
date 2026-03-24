@@ -97,6 +97,7 @@ const ADMIN_NAV_ITEMS = [
   { id: "events", label: "Events", icon: "🎭" },
   { id: "payments", label: "Payments", icon: "💰" },
   { id: "announcements", label: "Announcements", icon: "📢" },
+  { id: "guidelines", label: "Guidelines", icon: "📋" },
   { id: "judges", label: "Judges & Scores", icon: "⚖️" },
   { id: "judge-portal", label: "Judge Portal", icon: "👨‍⚖️" },
   { id: "reports", label: "Reports", icon: "📈" },

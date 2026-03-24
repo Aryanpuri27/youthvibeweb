@@ -15,6 +15,7 @@ const EXPECTED_HEADERS = {
     "roll no",
     "enrollment",
   ],
+  isLeader: ["is leader", "leader", "isleader", "team leader", "captain"],
 };
 
 /**
@@ -78,6 +79,7 @@ export async function parseExcelFile(file) {
           gender: findColumnIndex(headers, EXPECTED_HEADERS.gender),
           department: findColumnIndex(headers, EXPECTED_HEADERS.department),
           studentId: findColumnIndex(headers, EXPECTED_HEADERS.studentId),
+          isLeader: findColumnIndex(headers, EXPECTED_HEADERS.isLeader),
         };
 
         // Validate required columns
@@ -130,6 +132,12 @@ export async function parseExcelFile(file) {
               columnMap.studentId !== -1 && row[columnMap.studentId]
                 ? String(row[columnMap.studentId]).trim()
                 : "",
+            isLeader:
+              columnMap.isLeader !== -1 && row[columnMap.isLeader]
+                ? ["yes", "true", "1", "y", "leader"].includes(
+                    String(row[columnMap.isLeader]).trim().toLowerCase()
+                  )
+                : false,
           };
 
           // Validate row
@@ -247,7 +255,7 @@ function checkDuplicates(members) {
 /**
  * Generate sample Excel template
  */
-export function generateSampleTemplate() {
+export function generateSampleTemplate(competitionName = "") {
   const sampleData = [
     [
       "Full Name",
@@ -257,15 +265,17 @@ export function generateSampleTemplate() {
       "Gender",
       "Department",
       "Student ID",
+      "Is Leader",
     ],
     [
-      "John Doe",
+      "John Doe (Leader)",
       "john@example.com",
       "+91 9876543210",
       "+91 9876543210",
       "Male",
       "Computer Science",
       "CS2024001",
+      "Yes",
     ],
     [
       "Jane Smith",
@@ -275,6 +285,7 @@ export function generateSampleTemplate() {
       "Female",
       "Electronics",
       "EC2024002",
+      "No",
     ],
   ];
 
@@ -295,7 +306,10 @@ export function generateSampleTemplate() {
   worksheet["!cols"] = colWidths;
 
   // Generate file
-  XLSX.writeFile(workbook, "YouthVibe_Team_Template.xlsx");
+  const filename = competitionName 
+    ? `YouthVibe_${competitionName}_Template.xlsx`
+    : "YouthVibe_Team_Template.xlsx";
+  XLSX.writeFile(workbook, filename);
 }
 
 /**

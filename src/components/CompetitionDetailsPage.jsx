@@ -1,15 +1,78 @@
-// Competition Details Page - Clean minimal design
+// Competition Details Page - Connected to API
+import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
-import { competitionsData } from "./EventsPage";
+import PublicNavBar from "./PublicNavBar";
+import { getEventBySlug } from "../services/api";
 
 const CompetitionDetailsPage = () => {
   const { competitionId } = useParams();
-  const competition = competitionsData.find((c) => c.id === competitionId);
+  const [competition, setCompetition] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    const fetchCompetition = async () => {
+      try {
+        setLoading(true);
+        const data = await getEventBySlug(competitionId);
+        // Transform API data
+        const transformed = {
+          id: data.event.slug,
+          name: data.event.name,
+          tagline: data.event.tagline || "",
+          icon: data.event.icon || "🎭",
+          poster: data.event.posterUrl,
+          description: data.event.description || "",
+          totalPrize: data.event.totalPrize || "TBD",
+          competitionFee:
+            data.event.basePrice ?? data.event.pricePerMember ?? "TBD",
+          color: data.event.color,
+          events: (data.event.subEvents || []).map((sub) => ({
+            id: sub.slug,
+            name: sub.name,
+            tagline: sub.tagline || "",
+            poster: sub.posterUrl,
+            description: sub.description || "",
+            minMembers: sub.minMembers,
+            maxMembers: sub.maxMembers,
+            registrationFee:
+              data.event.basePrice ?? sub.registrationFee ?? "TBD",
+            prizePool: data.event.totalPrize || sub.prizePool || "TBD",
+            date: sub.date
+              ? new Date(sub.date).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })
+              : "TBD",
+            time: sub.time || "TBD",
+            venue: sub.venue || "TBD",
+            coordinator: {
+              name: sub.coordinatorName || "TBD",
+              phone: sub.coordinatorPhone || "TBD",
+            },
+            guidelines: sub.guidelines
+              ? sub.guidelines.split("\n").filter(Boolean)
+              : [],
+            judgingCriteria: sub.judgingCriteria || [],
+            rulebookUrl: sub.rulebookUrl,
+          })),
+        };
+        setCompetition(transformed);
+      } catch (err) {
+        console.error("Failed to fetch competition:", err);
+        setError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchCompetition();
+  }, [competitionId]);
 
   useGSAP(() => {
-    if (!competition) return;
+    if (!competition || loading) return;
     gsap.from(".page-title", {
       opacity: 0,
       y: 30,
@@ -24,16 +87,38 @@ const CompetitionDetailsPage = () => {
       ease: "power2.out",
       delay: 0.2,
     });
-  }, [competition]);
+  }, [competition, loading]);
 
-  if (!competition) {
+  if (loading) {
     return (
-      <section className="min-h-screen bg-milk flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-3xl font-bold text-dark-brown mb-4">Not Found</h1>
-          <Link to="/events" className="text-mid-brown hover:underline">
-            ← Back to Events
-          </Link>
+      <section className="min-h-screen bg-milk">
+        <PublicNavBar variant="light" animate={false} />
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <div className="text-center">
+            <div className="w-16 h-16 border-4 border-light-brown border-t-transparent rounded-full animate-spin mx-auto mb-4" />
+            <p className="text-dark-brown/60 font-paragraph">Loading...</p>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  if (error || !competition) {
+    return (
+      <section className="min-h-screen bg-milk">
+        <PublicNavBar variant="light" animate={false} />
+        <div className="flex items-center justify-center min-h-[60vh]">
+          <div className="text-center">
+            <h1 className="text-3xl font-bold text-dark-brown mb-4">
+              Not Found
+            </h1>
+            <p className="text-dark-brown/60 mb-4">
+              {error || "Competition not found"}
+            </p>
+            <Link to="/events" className="text-mid-brown hover:underline">
+              ← Back to Events
+            </Link>
+          </div>
         </div>
       </section>
     );
@@ -41,28 +126,20 @@ const CompetitionDetailsPage = () => {
 
   return (
     <section className="min-h-screen bg-milk">
-      {/* Nav */}
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-milk/95 backdrop-blur-sm border-b border-dark-brown/10">
-        <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2">
-            <img src="/images/yv4.png" alt="YouthVibe" className="h-10" />
+      {/* Shared Nav */}
+      <PublicNavBar variant="light" animate={false} />
+
+      {/* Breadcrumb */}
+      <div className="fixed top-20 left-0 right-0 z-40 bg-milk/95 backdrop-blur-sm border-b border-dark-brown/10">
+        <div className="max-w-6xl mx-auto px-6 py-2">
+          <Link
+            to="/events"
+            className="text-dark-brown/60 hover:text-dark-brown font-medium text-sm"
+          >
+            ← All Events
           </Link>
-          <div className="flex items-center gap-4">
-            <Link
-              to="/events"
-              className="text-dark-brown/60 hover:text-dark-brown font-medium text-sm"
-            >
-              ← All Events
-            </Link>
-            <Link
-              to="/manager/login"
-              className="px-5 py-2 bg-dark-brown text-milk font-bold rounded-lg hover:bg-mid-brown transition-colors"
-            >
-              Register
-            </Link>
-          </div>
         </div>
-      </nav>
+      </div>
 
       {/* Header */}
       <div className="pt-28 pb-12 px-6 border-b border-dark-brown/10">
@@ -95,6 +172,14 @@ const CompetitionDetailsPage = () => {
                 {competition.totalPrize}
               </p>
             </div>
+            <div className="bg-white px-4 py-2 rounded-lg border border-dark-brown/10">
+              <span className="text-dark-brown/50 text-sm font-paragraph">
+                Registration Fee
+              </span>
+              <p className="text-dark-brown font-bold">
+                ₹{competition.competitionFee}
+              </p>
+            </div>
           </div>
         </div>
       </div>
@@ -112,7 +197,10 @@ const CompetitionDetailsPage = () => {
                 {/* Image Section */}
                 <div className="relative bg-milk h-52 overflow-hidden">
                   <img
-                    src={`https://picsum.photos/seed/${event.id}/400/300`}
+                    src={
+                      event.poster ||
+                      `https://picsum.photos/seed/${event.id}/400/300`
+                    }
                     alt={event.name}
                     className="w-full h-full object-cover grayscale group-hover:grayscale-0 group-hover:scale-105 transition-all duration-500"
                   />
@@ -186,7 +274,7 @@ const CompetitionDetailsPage = () => {
                         Entry Fee
                       </p>
                       <span className="px-4 py-2 bg-milk/10 text-milk text-sm rounded-full font-medium inline-block group-hover:bg-light-brown group-hover:text-dark-brown transition-colors">
-                        ₹{event.registrationFee}
+                        ₹{competition.competitionFee}
                       </span>
                     </div>
                   </div>

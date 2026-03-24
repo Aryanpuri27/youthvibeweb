@@ -1,8 +1,19 @@
 // API Service for YouthVibe Registration System
 // Handles all backend communication
+import { competitionsData } from "../../shared/eventsData.js";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:3000/api";
+const USE_STATIC_EVENTS = true; // serve events/sub-events from seed data instead of backend
+
+const normalizeCompetition = (competition) => ({
+  ...competition,
+  subEvents: (competition.subEvents || []).map((sub) => ({
+    coordinatorName: "Prasoon Sharma",
+    coordinatorPhone: "+91 72520 19809",
+    ...sub,
+  })),
+});
 
 /**
  * Generic fetch wrapper with error handling
@@ -502,10 +513,27 @@ export async function exportRegistrations(competition) {
 // ============================================
 
 /**
- * Get all events (public)
+ * Get all events (public) - includes sub-events
  */
 export async function getEvents() {
+  if (USE_STATIC_EVENTS) {
+    return { events: competitionsData.map(normalizeCompetition) };
+  }
   return apiRequest("/events");
+}
+
+/**
+ * Get single event with sub-events (public)
+ */
+export async function getEventBySlug(slug) {
+  if (USE_STATIC_EVENTS) {
+    const competition = competitionsData.find((c) => c.slug === slug);
+    if (!competition) {
+      throw new Error("Event not found");
+    }
+    return { event: normalizeCompetition(competition) };
+  }
+  return apiRequest(`/events/${slug}`);
 }
 
 /**
@@ -516,7 +544,14 @@ export async function getAdminEvents() {
 }
 
 /**
- * Create event (admin)
+ * Get single event with sub-events (admin)
+ */
+export async function getAdminEvent(eventId) {
+  return apiRequest(`/admin/events/${eventId}`);
+}
+
+/**
+ * Create event/competition (admin)
  */
 export async function createEvent(eventData) {
   return apiRequest("/admin/events", {
@@ -526,7 +561,7 @@ export async function createEvent(eventData) {
 }
 
 /**
- * Update event (admin)
+ * Update event/competition (admin)
  */
 export async function updateEvent(eventId, eventData) {
   return apiRequest(`/admin/events/${eventId}`, {
@@ -536,11 +571,73 @@ export async function updateEvent(eventId, eventData) {
 }
 
 /**
- * Delete event (admin)
+ * Delete event/competition (admin)
  */
 export async function deleteEvent(eventId) {
   return apiRequest(`/admin/events/${eventId}`, {
     method: "DELETE",
+  });
+}
+
+// ============================================
+// ADMIN SUB-EVENTS APIs
+// ============================================
+
+/**
+ * Get all sub-events for an event (admin)
+ */
+export async function getAdminSubEvents(eventId) {
+  return apiRequest(`/admin/events/${eventId}/subevents`);
+}
+
+/**
+ * Get single sub-event (admin)
+ */
+export async function getAdminSubEvent(eventId, subEventId) {
+  return apiRequest(`/admin/events/${eventId}/subevents/${subEventId}`);
+}
+
+/**
+ * Create sub-event (admin)
+ */
+export async function createSubEvent(eventId, subEventData) {
+  return apiRequest(`/admin/events/${eventId}/subevents`, {
+    method: "POST",
+    body: JSON.stringify(subEventData),
+  });
+}
+
+/**
+ * Update sub-event (admin)
+ */
+export async function updateSubEvent(eventId, subEventId, subEventData) {
+  return apiRequest(`/admin/events/${eventId}/subevents/${subEventId}`, {
+    method: "PUT",
+    body: JSON.stringify(subEventData),
+  });
+}
+
+/**
+ * Delete sub-event (admin)
+ */
+export async function deleteSubEvent(eventId, subEventId) {
+  return apiRequest(`/admin/events/${eventId}/subevents/${subEventId}`, {
+    method: "DELETE",
+  });
+}
+
+/**
+ * Get S3 upload URL for event assets (posters, rulebooks)
+ */
+export async function getEventAssetUploadUrl(
+  eventId,
+  fileType,
+  fileName,
+  contentType,
+) {
+  return apiRequest(`/admin/events/${eventId}/upload-url`, {
+    method: "POST",
+    body: JSON.stringify({ fileType, fileName, contentType }),
   });
 }
 
@@ -691,9 +788,23 @@ export async function getAnnouncements() {
 /**
  * Get public announcements
  */
-export async function getPublicAnnouncements(category) {
-  const params = category ? `?category=${category}` : "";
-  return apiRequest(`/announcements${params}`);
+export async function getPublicAnnouncements(category, type) {
+  const params = new URLSearchParams();
+  if (category) params.append("category", category);
+  if (type) params.append("type", type);
+  const queryStr = params.toString() ? `?${params.toString()}` : "";
+  return apiRequest(`/announcements${queryStr}`);
+}
+
+/**
+ * Get manager announcements (authenticated)
+ */
+export async function getManagerAnnouncements(category, type) {
+  const params = new URLSearchParams();
+  if (category) params.append("category", category);
+  if (type) params.append("type", type);
+  const queryStr = params.toString() ? `?${params.toString()}` : "";
+  return apiRequest(`/manager/announcements${queryStr}`);
 }
 
 /**
@@ -703,6 +814,58 @@ export async function createAnnouncement(data) {
   return apiRequest("/admin/announcements", {
     method: "POST",
     body: JSON.stringify(data),
+  });
+}
+
+/**
+ * Upload announcement attachment
+ */
+export async function uploadAnnouncementFile(file, onProgress) {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const token = localStorage.getItem("authToken");
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${API_BASE_URL}/admin/announcements/upload`);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        const progress = Math.round((event.loaded / event.total) * 100);
+        onProgress(progress);
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(JSON.parse(xhr.responseText));
+      } else {
+        const error = JSON.parse(xhr.responseText || "{}");
+        reject(new Error(error.error || "Failed to upload file"));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error("Network error during upload"));
+    xhr.send(formData);
+  });
+}
+
+/**
+ * Get fresh presigned URL for announcement attachment
+ */
+export async function getAnnouncementAttachmentUrl(announcementId) {
+  return apiRequest(`/announcements/attachment/${announcementId}`);
+}
+
+/**
+ * Get presigned download URL for any S3 file
+ */
+export async function getPresignedDownloadUrl(key) {
+  return apiRequest("/uploads/presigned-download", {
+    method: "POST",
+    body: JSON.stringify({ key }),
   });
 }
 
@@ -787,10 +950,20 @@ export default {
 
   // Admin Events
   getEvents,
+  getEventBySlug,
   getAdminEvents,
+  getAdminEvent,
   createEvent,
   updateEvent,
   deleteEvent,
+
+  // Admin Sub-Events
+  getAdminSubEvents,
+  getAdminSubEvent,
+  createSubEvent,
+  updateSubEvent,
+  deleteSubEvent,
+  getEventAssetUploadUrl,
 
   // Admin Users
   getAdminUsers,
@@ -817,6 +990,8 @@ export default {
   updateAnnouncement,
   deleteAnnouncement,
   sendAnnouncementEmail,
+  getAnnouncementAttachmentUrl,
+  getPresignedDownloadUrl,
 
   // Reports
   getReportStats,

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "react-hot-toast";
 import {
   getAnnouncements,
@@ -6,6 +6,7 @@ import {
   updateAnnouncement,
   deleteAnnouncement,
   sendAnnouncementEmail,
+  uploadAnnouncementFile,
 } from "../../services/api";
 
 const PRIORITY_COLORS = {
@@ -20,6 +21,11 @@ const PRIORITY_BORDER = {
   NORMAL: "border-blue-500",
   HIGH: "border-orange-500",
   URGENT: "border-red-500",
+};
+
+const TYPE_COLORS = {
+  ANNOUNCEMENT: "bg-purple-100 text-purple-700",
+  GUIDELINE: "bg-teal-100 text-teal-700",
 };
 
 const CATEGORY_OPTIONS = [
@@ -42,6 +48,7 @@ const AnnouncementsManagement = () => {
   const [saving, setSaving] = useState(false);
   const [filterCategory, setFilterCategory] = useState("");
   const [filterPriority, setFilterPriority] = useState("");
+  const [filterType, setFilterType] = useState("");
   const [sendingEmail, setSendingEmail] = useState(null);
   const [emailModalAnnouncement, setEmailModalAnnouncement] = useState(null);
 
@@ -139,7 +146,8 @@ const AnnouncementsManagement = () => {
   const filteredAnnouncements = announcements.filter((a) => {
     const matchesCategory = !filterCategory || a.category === filterCategory;
     const matchesPriority = !filterPriority || a.priority === filterPriority;
-    return matchesCategory && matchesPriority;
+    const matchesType = !filterType || a.type === filterType;
+    return matchesCategory && matchesPriority && matchesType;
   });
 
   if (loading) {
@@ -165,6 +173,15 @@ const AnnouncementsManagement = () => {
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value)}
+              className="px-4 py-2 rounded-xl border-2 border-dark-brown/10 font-bold text-sm"
+            >
+              <option value="">All Types</option>
+              <option value="ANNOUNCEMENT">Announcements</option>
+              <option value="GUIDELINE">Guidelines</option>
+            </select>
             <select
               value={filterCategory}
               onChange={(e) => setFilterCategory(e.target.value)}
@@ -214,6 +231,11 @@ const AnnouncementsManagement = () => {
                     {announcement.title}
                   </h4>
                   <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase ${TYPE_COLORS[announcement.type] || TYPE_COLORS.ANNOUNCEMENT}`}
+                  >
+                    {announcement.type || "ANNOUNCEMENT"}
+                  </span>
+                  <span
                     className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase ${PRIORITY_COLORS[announcement.priority]}`}
                   >
                     {announcement.priority}
@@ -230,12 +252,29 @@ const AnnouncementsManagement = () => {
                 <p className="text-dark-brown/70 text-sm mb-3">
                   {announcement.content}
                 </p>
+                {/* Show attachment if exists */}
+                {announcement.attachmentUrl && (
+                  <div className="flex items-center gap-2 mb-3 p-2 bg-white rounded-lg border border-dark-brown/10 w-fit">
+                    <span className="text-lg">
+                      {announcement.attachmentType === 'pdf' ? '📄' : 
+                       announcement.attachmentType?.match(/^(jpg|jpeg|png|webp|gif)$/) ? '🖼️' : '📎'}
+                    </span>
+                    <a
+                      href={announcement.attachmentUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-sm text-blue-600 hover:underline font-medium"
+                    >
+                      {announcement.attachmentName || 'Download Attachment'}
+                    </a>
+                  </div>
+                )}
                 <p className="text-xs text-dark-brown/40">
                   Created: {new Date(announcement.createdAt).toLocaleString()}
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {announcement.isActive && (
+                {announcement.isActive && announcement.type !== 'GUIDELINE' && (
                   <button
                     onClick={() => setEmailModalAnnouncement(announcement)}
                     disabled={sendingEmail === announcement.id}
@@ -328,8 +367,119 @@ const AnnouncementModal = ({ announcement, onClose, onSave, saving }) => {
     content: announcement?.content || "",
     category: announcement?.category || "ALL",
     priority: announcement?.priority || "NORMAL",
+    type: announcement?.type || "ANNOUNCEMENT",
     isActive: announcement?.isActive ?? true,
+    attachmentUrl: announcement?.attachmentUrl || "",
+    attachmentName: announcement?.attachmentName || "",
+    attachmentType: announcement?.attachmentType || "",
   });
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const formatFileSize = (bytes) => {
+    if (bytes < 1024) return bytes + " B";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  };
+
+  const getFileIcon = (type) => {
+    if (!type) return "📎";
+    const t = type.toLowerCase();
+    if (t === "pdf") return "📕";
+    if (["doc", "docx"].includes(t)) return "📘";
+    if (["jpg", "jpeg", "png", "webp", "gif"].includes(t)) return "🖼️";
+    if (["xls", "xlsx"].includes(t)) return "📗";
+    return "📄";
+  };
+
+  const validateFile = (file) => {
+    const maxSize = 10 * 1024 * 1024; // 10MB
+    const allowedTypes = [
+      "application/pdf",
+      "application/msword",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (file.size > maxSize) {
+      toast.error("File size must be less than 10MB");
+      return false;
+    }
+
+    if (!allowedTypes.includes(file.type)) {
+      toast.error("Invalid file type. Allowed: PDF, DOC, DOCX, JPG, PNG, WebP");
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (file && validateFile(file)) {
+      setSelectedFile(file);
+    }
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && validateFile(file)) {
+      setSelectedFile(file);
+    }
+  };
+
+  const handleUploadFile = async () => {
+    if (!selectedFile) return;
+    setUploading(true);
+    setUploadProgress(0);
+    try {
+      const result = await uploadAnnouncementFile(selectedFile, (progress) => {
+        setUploadProgress(progress);
+      });
+      if (result.success) {
+        setFormData(prev => ({
+          ...prev,
+          attachmentUrl: result.url,
+          attachmentName: result.name,
+          attachmentType: result.type,
+        }));
+        setSelectedFile(null);
+        toast.success("File uploaded successfully!");
+      }
+    } catch (err) {
+      toast.error(err.message || "Failed to upload file");
+    } finally {
+      setUploading(false);
+      setUploadProgress(0);
+    }
+  };
+
+  const handleRemoveAttachment = () => {
+    setFormData(prev => ({
+      ...prev,
+      attachmentUrl: "",
+      attachmentName: "",
+      attachmentType: "",
+    }));
+    setSelectedFile(null);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -345,7 +495,7 @@ const AnnouncementModal = ({ announcement, onClose, onSave, saving }) => {
       <div className="bg-milk rounded-3xl p-6 md:p-8 max-w-lg w-full max-h-[90vh] overflow-y-auto">
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-xl font-bold text-dark-brown uppercase tracking-tight">
-            {announcement ? "Edit Announcement" : "New Announcement"}
+            {announcement ? "Edit" : "New"} {formData.type === "GUIDELINE" ? "Guideline" : "Announcement"}
           </h2>
           <button
             onClick={onClose}
@@ -356,6 +506,37 @@ const AnnouncementModal = ({ announcement, onClose, onSave, saving }) => {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {/* Type Selection */}
+          <div>
+            <label className="block text-sm font-bold text-dark-brown/70 mb-2">
+              Type *
+            </label>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({ ...prev, type: "ANNOUNCEMENT" }))}
+                className={`flex-1 py-3 px-4 rounded-xl font-bold text-sm transition-all ${
+                  formData.type === "ANNOUNCEMENT"
+                    ? "bg-purple-600 text-white"
+                    : "bg-dark-brown/10 text-dark-brown hover:bg-dark-brown/20"
+                }`}
+              >
+                📢 Announcement
+              </button>
+              <button
+                type="button"
+                onClick={() => setFormData(prev => ({ ...prev, type: "GUIDELINE" }))}
+                className={`flex-1 py-3 px-4 rounded-xl font-bold text-sm transition-all ${
+                  formData.type === "GUIDELINE"
+                    ? "bg-teal-600 text-white"
+                    : "bg-dark-brown/10 text-dark-brown hover:bg-dark-brown/20"
+                }`}
+              >
+                📋 Guideline
+              </button>
+            </div>
+          </div>
+
           <div>
             <label className="block text-sm font-bold text-dark-brown/70 mb-1">
               Title *
@@ -367,14 +548,14 @@ const AnnouncementModal = ({ announcement, onClose, onSave, saving }) => {
                 setFormData((prev) => ({ ...prev, title: e.target.value }))
               }
               className="w-full px-4 py-3 rounded-xl border-2 border-dark-brown/10 focus:outline-none focus:border-light-brown"
-              placeholder="Announcement title..."
+              placeholder={formData.type === "GUIDELINE" ? "Guideline title..." : "Announcement title..."}
               required
             />
           </div>
 
           <div>
             <label className="block text-sm font-bold text-dark-brown/70 mb-1">
-              Content *
+              {formData.type === "GUIDELINE" ? "Description" : "Content"} *
             </label>
             <textarea
               value={formData.content}
@@ -382,7 +563,7 @@ const AnnouncementModal = ({ announcement, onClose, onSave, saving }) => {
                 setFormData((prev) => ({ ...prev, content: e.target.value }))
               }
               className="w-full px-4 py-3 rounded-xl border-2 border-dark-brown/10 focus:outline-none focus:border-light-brown resize-none"
-              placeholder="Announcement content..."
+              placeholder={formData.type === "GUIDELINE" ? "Guideline description..." : "Announcement content..."}
               rows={4}
               required
             />
@@ -391,7 +572,7 @@ const AnnouncementModal = ({ announcement, onClose, onSave, saving }) => {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-bold text-dark-brown/70 mb-1">
-                Category
+                {formData.type === "GUIDELINE" ? "Competition/Event" : "Category"}
               </label>
               <select
                 value={formData.category}
@@ -424,6 +605,129 @@ const AnnouncementModal = ({ announcement, onClose, onSave, saving }) => {
                 <option value="URGENT">Urgent</option>
               </select>
             </div>
+          </div>
+
+          {/* File Attachment */}
+          <div>
+            <label className="block text-sm font-bold text-dark-brown/70 mb-2">
+              📎 Attachment {formData.type === "GUIDELINE" ? "(Recommended for guidelines)" : "(Optional)"}
+            </label>
+            {formData.attachmentUrl ? (
+              <div className="p-4 bg-gradient-to-r from-green-50 to-emerald-50 rounded-xl border-2 border-green-300">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center shadow-sm">
+                      <span className="text-2xl">{getFileIcon(formData.attachmentType)}</span>
+                    </div>
+                    <div>
+                      <p className="text-dark-brown font-bold text-sm">{formData.attachmentName}</p>
+                      <a 
+                        href={formData.attachmentUrl} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-green-600 hover:text-green-700 font-medium"
+                      >
+                        <span>View file</span>
+                        <span>↗</span>
+                      </a>
+                    </div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3 py-2 bg-white text-dark-brown text-xs font-bold rounded-lg hover:bg-dark-brown/5 transition-colors border border-dark-brown/10"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRemoveAttachment}
+                      className="px-3 py-2 bg-red/10 text-red text-xs font-bold rounded-lg hover:bg-red/20 transition-colors"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+              </div>
+            ) : selectedFile ? (
+              <div className="p-4 bg-white rounded-xl border-2 border-light-brown">
+                <div className="flex items-center gap-3 mb-3">
+                  <div className="w-10 h-10 bg-light-brown/20 rounded-lg flex items-center justify-center">
+                    <span className="text-xl">{getFileIcon(selectedFile.name.split(".").pop())}</span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-dark-brown font-bold text-sm truncate">{selectedFile.name}</p>
+                    <p className="text-dark-brown/50 text-xs">{formatFileSize(selectedFile.size)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFile(null)}
+                    className="p-1.5 text-dark-brown/40 hover:text-red hover:bg-red/10 rounded-lg transition-colors"
+                  >
+                    ✕
+                  </button>
+                </div>
+                
+                {uploading ? (
+                  <div className="space-y-2">
+                    <div className="w-full h-2 bg-dark-brown/10 rounded-full overflow-hidden">
+                      <div 
+                        className="h-full bg-gradient-to-r from-light-brown to-mid-brown transition-all duration-300"
+                        style={{ width: `${uploadProgress}%` }}
+                      />
+                    </div>
+                    <p className="text-xs text-dark-brown/60 text-center">Uploading... {uploadProgress}%</p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleUploadFile}
+                    className="w-full py-2.5 bg-gradient-to-r from-green-500 to-emerald-600 text-white text-sm font-bold rounded-lg hover:shadow-lg transition-all flex items-center justify-center gap-2"
+                  >
+                    <span>☁️</span>
+                    <span>Upload to Cloud</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`relative p-6 border-2 border-dashed rounded-xl cursor-pointer transition-all ${
+                  isDragging 
+                    ? "border-light-brown bg-light-brown/10" 
+                    : "border-dark-brown/20 hover:border-dark-brown/40 bg-white hover:bg-dark-brown/5"
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp"
+                  onChange={handleFileSelect}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+                <div className="text-center">
+                  <div className="w-14 h-14 mx-auto mb-3 rounded-full bg-dark-brown/5 flex items-center justify-center">
+                    <span className="text-2xl">{isDragging ? "📥" : "📤"}</span>
+                  </div>
+                  <p className="text-dark-brown font-bold text-sm mb-1">
+                    {isDragging ? "Drop file here" : "Drag & drop or click to upload"}
+                  </p>
+                  <p className="text-dark-brown/50 text-xs">
+                    PDF, DOC, DOCX, JPG, PNG, WebP (max 10MB)
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           {announcement && (

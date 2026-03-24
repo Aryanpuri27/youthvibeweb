@@ -18,6 +18,7 @@ import {
   S3Client,
   PutObjectCommand,
   DeleteObjectCommand,
+  GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
@@ -35,18 +36,20 @@ async function withRetry(operation, maxRetries = 3) {
     try {
       return await operation();
     } catch (error) {
-      const isConnectionError = 
-        error.code === 'P1017' || // Server closed connection
-        error.code === 'P1001' || // Can't reach database
-        error.code === 'P1002' || // Timed out
-        error.message?.includes('connection') ||
-        error.message?.includes('Connection');
-      
+      const isConnectionError =
+        error.code === "P1017" || // Server closed connection
+        error.code === "P1001" || // Can't reach database
+        error.code === "P1002" || // Timed out
+        error.message?.includes("connection") ||
+        error.message?.includes("Connection");
+
       if (isConnectionError && attempt < maxRetries) {
-        console.log(`Database connection error, retrying (${attempt}/${maxRetries})...`);
+        console.log(
+          `Database connection error, retrying (${attempt}/${maxRetries})...`,
+        );
         // Reconnect Prisma
         await prisma.$disconnect();
-        await new Promise(resolve => setTimeout(resolve, 1000 * attempt)); // Exponential backoff
+        await new Promise((resolve) => setTimeout(resolve, 1000 * attempt)); // Exponential backoff
         await prisma.$connect();
       } else {
         throw error;
@@ -683,9 +686,11 @@ app.post(
       const { email, password } = req.body;
       const sanitizedEmail = email.toLowerCase();
 
-      const manager = await withRetry(() => prisma.manager.findUnique({
-        where: { email: sanitizedEmail },
-      }));
+      const manager = await withRetry(() =>
+        prisma.manager.findUnique({
+          where: { email: sanitizedEmail },
+        }),
+      );
 
       if (!manager) {
         return res.status(401).json({ error: "Invalid email or password" });
@@ -741,9 +746,11 @@ const managerMiddleware = async (req, res, next) => {
   }
 
   // Verify manager still exists and is active
-  const manager = await withRetry(() => prisma.manager.findUnique({
-    where: { id: decoded.id },
-  }));
+  const manager = await withRetry(() =>
+    prisma.manager.findUnique({
+      where: { id: decoded.id },
+    }),
+  );
 
   if (!manager || !manager.isActive) {
     return res.status(403).json({ error: "Account disabled" });
@@ -757,21 +764,23 @@ const managerMiddleware = async (req, res, next) => {
 // Get manager profile
 app.get("/api/manager/profile", managerMiddleware, async (req, res) => {
   try {
-    const manager = await withRetry(() => prisma.manager.findUnique({
-      where: { id: req.manager.id },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        phone: true,
-        whatsapp: true,
-        collegeName: true,
-        gender: true,
-        idCardUrl: true,
-        bonafideUrl: true,
-        createdAt: true,
-      },
-    }));
+    const manager = await withRetry(() =>
+      prisma.manager.findUnique({
+        where: { id: req.manager.id },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          phone: true,
+          whatsapp: true,
+          collegeName: true,
+          gender: true,
+          idCardUrl: true,
+          bonafideUrl: true,
+          createdAt: true,
+        },
+      }),
+    );
 
     res.json({ manager });
   } catch (error) {
@@ -835,15 +844,17 @@ app.put(
 // Get all teams for manager
 app.get("/api/manager/teams", managerMiddleware, async (req, res) => {
   try {
-    const teams = await withRetry(() => prisma.team.findMany({
-      where: { managerId: req.manager.id },
-      include: {
-        members: true,
-        competitions: true,
-        _count: { select: { members: true, competitions: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    }));
+    const teams = await withRetry(() =>
+      prisma.team.findMany({
+        where: { managerId: req.manager.id },
+        include: {
+          members: true,
+          competitions: true,
+          _count: { select: { members: true, competitions: true } },
+        },
+        orderBy: { createdAt: "desc" },
+      }),
+    );
 
     // Calculate total costs per team
     const teamsWithCosts = teams.map((team) => {
@@ -987,8 +998,20 @@ app.get(
       const team = await prisma.team.findUnique({
         where: { id: req.params.teamId },
         include: {
-          members: true,
-          competitions: true,
+          members: {
+            include: {
+              teamCompetition: {
+                select: { id: true, competition: true }
+              }
+            }
+          },
+          competitions: {
+            include: {
+              members: {
+                select: { id: true, name: true, email: true, isTeamLeader: true }
+              }
+            }
+          },
         },
       });
 
@@ -1000,7 +1023,16 @@ app.get(
         return res.status(403).json({ error: "Access denied" });
       }
 
-      res.json({ team });
+      // Map members to include competitionId (the competition slug) for frontend
+      const mappedTeam = {
+        ...team,
+        members: team.members.map(m => ({
+          ...m,
+          competitionId: m.teamCompetition?.competition || null,
+        })),
+      };
+
+      res.json({ team: mappedTeam });
     } catch (error) {
       console.error("Get team error:", error);
       res.status(500).json({ error: "Failed to get team" });
@@ -1221,53 +1253,68 @@ app.post(
         return res.status(403).json({ error: "Access denied" });
       }
 
-      // Check for duplicates
-      const emails = new Set();
-      const phones = new Set();
-      let teamLeaderCount = 0;
-
+      // Check for duplicates within each competition
+      const competitionMembers = {};
+      
       for (const member of members) {
+        const compId = member.competitionId || 'default';
+        if (!competitionMembers[compId]) {
+          competitionMembers[compId] = { emails: new Set(), phones: new Set(), leaderCount: 0, leader: null };
+        }
+        
         const email = member.email.toLowerCase();
         const phone = member.phone.replace(/\s/g, "");
-        if (emails.has(email)) {
-          return res.status(400).json({ error: `Duplicate email: ${email}` });
+        
+        // Check duplicates within same competition
+        if (competitionMembers[compId].emails.has(email)) {
+          return res.status(400).json({ error: `Duplicate email in competition: ${email}` });
         }
-        if (phones.has(phone)) {
-          return res.status(400).json({ error: `Duplicate phone: ${phone}` });
+        if (competitionMembers[compId].phones.has(phone)) {
+          return res.status(400).json({ error: `Duplicate phone in competition: ${phone}` });
         }
-        emails.add(email);
-        phones.add(phone);
+        
+        competitionMembers[compId].emails.add(email);
+        competitionMembers[compId].phones.add(phone);
 
         if (member.isTeamLeader) {
-          teamLeaderCount++;
+          competitionMembers[compId].leaderCount++;
+          competitionMembers[compId].leader = member;
         }
       }
 
-      // Validate exactly one team leader
-      if (teamLeaderCount === 0) {
-        return res.status(400).json({ error: "Please assign one team leader" });
-      }
-      if (teamLeaderCount > 1) {
-        return res
-          .status(400)
-          .json({ error: "Only one team leader can be assigned" });
-      }
-
-      // Validate team leader has documents
-      const teamLeader = members.find((m) => m.isTeamLeader);
-      if (!teamLeader.idCardUrl || !teamLeader.bonafideUrl) {
-        return res.status(400).json({
-          error: "Team leader must upload ID card and bonafide certificate",
-        });
+      // Validate each competition has exactly one leader with documents
+      for (const [compId, data] of Object.entries(competitionMembers)) {
+        if (data.leaderCount === 0) {
+          return res.status(400).json({ error: `Competition ${compId}: Please assign one leader` });
+        }
+        if (data.leaderCount > 1) {
+          return res.status(400).json({ error: `Competition ${compId}: Only one leader can be assigned` });
+        }
+        if (!data.leader.idCardUrl || !data.leader.bonafideUrl) {
+          return res.status(400).json({
+            error: `Competition ${compId}: Leader must have ID card and bonafide certificate`,
+          });
+        }
       }
 
       // Delete existing and create new
       await prisma.teamMember.deleteMany({ where: { teamId } });
 
+      // Get teamCompetition IDs for mapping
+      const teamCompetitions = await prisma.teamCompetition.findMany({
+        where: { teamId },
+        select: { id: true, competition: true }
+      });
+      const competitionIdMap = {};
+      teamCompetitions.forEach(tc => {
+        competitionIdMap[tc.competition] = tc.id;
+      });
+
       await prisma.teamMember.createMany({
         data: members.map((m) => ({
           id: uuidv4(),
           teamId,
+          teamCompetitionId: m.competitionId ? competitionIdMap[m.competitionId] : null,
           name: sanitizeInput(m.name),
           email: sanitizeInput(m.email.toLowerCase()),
           phone: sanitizeInput(m.phone),
@@ -1319,7 +1366,13 @@ app.post(
           .json({ error: "teamId and fileType are required" });
       }
 
-      if (!["id-card", "bonafide", "team-logo"].includes(fileType)) {
+      // Validate fileType: allow id-card, bonafide, team-logo, or id-card-{compId}, bonafide-{compId}
+      const validBaseTypes = ["id-card", "bonafide", "team-logo"];
+      const isValidType = validBaseTypes.some(base => 
+        fileType === base || fileType.startsWith(`${base}-`)
+      );
+      
+      if (!isValidType) {
         return res.status(400).json({ error: "Invalid file type" });
       }
 
@@ -1746,20 +1799,27 @@ app.post(
           .json({ error: "Cannot modify paid registration" });
       }
 
-      // Check for duplicate emails/phones within members
-      const emails = new Set();
-      const phones = new Set();
+      // Check for duplicate emails/phones within each competition
+      const competitionMembers = {};
+      
       for (const member of members) {
+        const compId = member.competitionId || 'default';
+        if (!competitionMembers[compId]) {
+          competitionMembers[compId] = { emails: new Set(), phones: new Set() };
+        }
+        
         const email = member.email.toLowerCase();
         const phone = member.phone.replace(/\s/g, "");
-        if (emails.has(email)) {
-          return res.status(400).json({ error: `Duplicate email: ${email}` });
+        
+        if (competitionMembers[compId].emails.has(email)) {
+          return res.status(400).json({ error: `Duplicate email in competition: ${email}` });
         }
-        if (phones.has(phone)) {
-          return res.status(400).json({ error: `Duplicate phone: ${phone}` });
+        if (competitionMembers[compId].phones.has(phone)) {
+          return res.status(400).json({ error: `Duplicate phone in competition: ${phone}` });
         }
-        emails.add(email);
-        phones.add(phone);
+        
+        competitionMembers[compId].emails.add(email);
+        competitionMembers[compId].phones.add(phone);
       }
 
       // Delete existing and create new
@@ -1803,7 +1863,7 @@ app.post(
 
       const team = await prisma.team.findUnique({
         where: { id },
-        include: { members: true },
+        include: { members: true, competitions: true },
       });
 
       if (!team) {
@@ -1833,7 +1893,9 @@ app.post(
           .json({ error: "Validation failed", details: errors });
       }
 
-      const registrationCode = generateRegistrationCode(team.competition);
+      // Get competition from first competition entry
+      const competition = team.competitions[0]?.competition || "REG";
+      const registrationCode = generateRegistrationCode(competition);
 
       // For now, skip payment and mark as PAID directly
       const updated = await prisma.team.update({
@@ -1848,6 +1910,7 @@ app.post(
       });
 
       // Send confirmation email
+      const competitionsDisplay = team.competitions.map(c => c.competition.toUpperCase()).join(", ");
       await emailTransporter.sendMail({
         from: `"YouthVibe 2026" <${process.env.GMAIL_USER}>`,
         to: team.leaderEmail,
@@ -1861,7 +1924,7 @@ app.post(
             <p>Congratulations! Your registration for YouthVibe 2026 has been confirmed!</p>
             <div style="background: #252525; padding: 20px; border-radius: 12px; margin: 20px 0;">
               <p><strong style="color: #e3a458;">Team:</strong> ${team.teamName}</p>
-              <p><strong style="color: #e3a458;">Category:</strong> ${team.competition.toUpperCase()}</p>
+              <p><strong style="color: #e3a458;">Category:</strong> ${competitionsDisplay}</p>
               <p><strong style="color: #e3a458;">Registration Code:</strong> ${registrationCode}</p>
               <p><strong style="color: #e3a458;">Members:</strong> ${team.members.length}</p>
               <p><strong style="color: #4ade80;">Status:</strong> ✅ CONFIRMED</p>
@@ -2007,7 +2070,7 @@ app.post(
 
       const team = await prisma.team.findUnique({
         where: { id: registrationId },
-        include: { members: true },
+        include: { members: true, competitions: true },
       });
 
       if (!team) {
@@ -2025,9 +2088,10 @@ app.post(
         return res.status(400).json({ error: "Payment already completed" });
       }
 
-      // Get event pricing
+      // Get event pricing (use first competition's slug)
+      const competitionSlug = team.competitions[0]?.competition || "default";
       const event = await prisma.event.findFirst({
-        where: { slug: team.competition },
+        where: { slug: competitionSlug },
       });
 
       const baseAmount = event?.basePrice || 500;
@@ -2216,20 +2280,34 @@ app.get(
 
       const where = {};
       if (status) where.status = status;
-      if (competition) where.competition = competition;
+      // Filter by competition through TeamCompetition relation
+      if (competition) {
+        where.competitions = {
+          some: { competition: competition }
+        };
+      }
       if (search) {
         where.OR = [
           { teamName: { contains: search, mode: "insensitive" } },
-          { leaderName: { contains: search, mode: "insensitive" } },
-          { leaderEmail: { contains: search, mode: "insensitive" } },
           { registrationCode: { contains: search, mode: "insensitive" } },
+          { manager: { name: { contains: search, mode: "insensitive" } } },
+          { manager: { email: { contains: search, mode: "insensitive" } } },
+          { manager: { collegeName: { contains: search, mode: "insensitive" } } },
         ];
       }
 
       const [teams, total] = await Promise.all([
         prisma.team.findMany({
           where,
-          include: { _count: { select: { members: true } } },
+          include: { 
+            _count: { select: { members: true } },
+            competitions: {
+              select: { id: true, competition: true, paymentStatus: true }
+            },
+            manager: {
+              select: { id: true, name: true, email: true, phone: true, collegeName: true }
+            }
+          },
           orderBy: { createdAt: "desc" },
           skip: (page - 1) * limit,
           take: limit,
@@ -2268,12 +2346,12 @@ app.get("/api/admin/stats", adminMiddleware, async (req, res) => {
       prisma.team.count({ where: { status: "PAID" } }),
       prisma.team.count({ where: { status: "SUBMITTED" } }),
       prisma.team.count({ where: { status: "DRAFT" } }),
-      prisma.team.groupBy({ by: ["competition"], _count: { id: true } }),
+      prisma.teamCompetition.groupBy({ by: ["competition"], _count: { id: true } }),
       prisma.payment.findMany({
         where: { status: "SUCCESS" },
         orderBy: { createdAt: "desc" },
         take: 5,
-        include: { team: { select: { teamName: true, competition: true } } },
+        include: { manager: { select: { name: true, collegeName: true } } },
       }),
       prisma.payment.aggregate({
         where: { status: "SUCCESS" },
@@ -2309,14 +2387,51 @@ app.get(
     try {
       const registration = await prisma.team.findUnique({
         where: { id: req.params.id },
-        include: { members: true, payments: true, scores: true },
+        include: { 
+          members: {
+            include: {
+              teamCompetition: {
+                select: { id: true, competition: true }
+              }
+            }
+          }, 
+          competitions: {
+            include: {
+              members: {
+                select: { id: true, name: true, email: true, phone: true, gender: true, role: true, isTeamLeader: true }
+              }
+            }
+          },
+          scores: true,
+          manager: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              collegeName: true,
+            }
+          }
+        },
       });
 
       if (!registration) {
         return res.status(404).json({ error: "Registration not found" });
       }
 
-      res.json({ registration });
+      // Get payments for this team's manager
+      const payments = await prisma.payment.findMany({
+        where: { 
+          managerId: registration.managerId,
+          OR: [
+            { teamId: registration.id },
+            { teamId: null }
+          ]
+        },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      res.json({ registration: { ...registration, payments } });
     } catch (error) {
       console.error("Get registration error:", error);
       res.status(500).json({ error: "Failed to get registration" });
@@ -2471,7 +2586,12 @@ app.post(
       .trim()
       .isLength({ min: 2, max: 50 })
       .matches(/^[a-z0-9-]+$/),
-    body("description").optional().trim().isLength({ max: 1000 }),
+    body("description").optional().trim().isLength({ max: 2000 }),
+    body("tagline").optional().trim().isLength({ max: 200 }),
+    body("icon").optional().trim(),
+    body("posterUrl").optional().trim(),
+    body("color").optional().trim(),
+    body("totalPrize").optional().trim(),
     body("basePrice").isFloat({ min: 0 }),
     body("pricePerMember").isFloat({ min: 0 }),
     body("minTeamSize").isInt({ min: 1 }),
@@ -2488,12 +2608,18 @@ app.post(
           name: data.name,
           slug: data.slug,
           description: data.description,
+          tagline: data.tagline,
+          icon: data.icon,
+          posterUrl: data.posterUrl,
+          color: data.color,
+          totalPrize: data.totalPrize,
           basePrice: data.basePrice,
           pricePerMember: data.pricePerMember,
           minTeamSize: data.minTeamSize,
           maxTeamSize: data.maxTeamSize,
           startDate: data.startDate ? new Date(data.startDate) : null,
           endDate: data.endDate ? new Date(data.endDate) : null,
+          sortOrder: data.sortOrder || 0,
         },
       });
 
@@ -2509,11 +2635,16 @@ app.post(
 app.get("/api/admin/events", adminMiddleware, async (req, res) => {
   try {
     const events = await prisma.event.findMany({
-      orderBy: { name: "asc" },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      include: {
+        subEvents: {
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        },
+      },
     });
 
     // Get team counts per event
-    const eventStats = await prisma.team.groupBy({
+    const eventStats = await prisma.teamCompetition.groupBy({
       by: ["competition"],
       _count: { id: true },
     });
@@ -2535,6 +2666,29 @@ app.get("/api/admin/events", adminMiddleware, async (req, res) => {
   }
 });
 
+// Get single event with sub-events (admin)
+app.get("/api/admin/events/:id", adminMiddleware, async (req, res) => {
+  try {
+    const event = await prisma.event.findUnique({
+      where: { id: req.params.id },
+      include: {
+        subEvents: {
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        },
+      },
+    });
+
+    if (!event) {
+      return res.status(404).json({ error: "Event not found" });
+    }
+
+    res.json({ event });
+  } catch (error) {
+    console.error("Get admin event error:", error);
+    res.status(500).json({ error: "Failed to get event" });
+  }
+});
+
 // Update event (admin)
 app.put(
   "/api/admin/events/:id",
@@ -2542,12 +2696,18 @@ app.put(
   [
     param("id").isUUID(),
     body("name").optional().trim().isLength({ min: 2, max: 100 }),
-    body("description").optional().trim().isLength({ max: 1000 }),
+    body("description").optional().trim().isLength({ max: 2000 }),
+    body("tagline").optional().trim().isLength({ max: 200 }),
+    body("icon").optional().trim(),
+    body("posterUrl").optional().trim(),
+    body("color").optional().trim(),
+    body("totalPrize").optional().trim(),
     body("basePrice").optional().isFloat({ min: 0 }),
     body("pricePerMember").optional().isFloat({ min: 0 }),
     body("minTeamSize").optional().isInt({ min: 1 }),
     body("maxTeamSize").optional().isInt({ min: 1 }),
     body("isActive").optional().isBoolean(),
+    body("sortOrder").optional().isInt({ min: 0 }),
   ],
   handleValidationErrors,
   async (req, res) => {
@@ -2562,6 +2722,11 @@ app.put(
           ...(data.description !== undefined && {
             description: data.description,
           }),
+          ...(data.tagline !== undefined && { tagline: data.tagline }),
+          ...(data.icon !== undefined && { icon: data.icon }),
+          ...(data.posterUrl !== undefined && { posterUrl: data.posterUrl }),
+          ...(data.color !== undefined && { color: data.color }),
+          ...(data.totalPrize !== undefined && { totalPrize: data.totalPrize }),
           ...(data.basePrice !== undefined && { basePrice: data.basePrice }),
           ...(data.pricePerMember !== undefined && {
             pricePerMember: data.pricePerMember,
@@ -2573,8 +2738,12 @@ app.put(
             maxTeamSize: data.maxTeamSize,
           }),
           ...(data.isActive !== undefined && { isActive: data.isActive }),
+          ...(data.sortOrder !== undefined && { sortOrder: data.sortOrder }),
           ...(data.startDate && { startDate: new Date(data.startDate) }),
           ...(data.endDate && { endDate: new Date(data.endDate) }),
+        },
+        include: {
+          subEvents: true,
         },
       });
 
@@ -2602,6 +2771,330 @@ app.delete(
     }
   },
 );
+
+// ============================================
+// SUB-EVENTS ROUTES
+// ============================================
+
+// Get all sub-events for an event
+app.get(
+  "/api/admin/events/:eventId/subevents",
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const subEvents = await prisma.subEvent.findMany({
+        where: { eventId: req.params.eventId },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      });
+      res.json({ subEvents });
+    } catch (error) {
+      console.error("Get sub-events error:", error);
+      res.status(500).json({ error: "Failed to get sub-events" });
+    }
+  },
+);
+
+// Get single sub-event
+app.get(
+  "/api/admin/events/:eventId/subevents/:subEventId",
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      const subEvent = await prisma.subEvent.findUnique({
+        where: { id: req.params.subEventId },
+      });
+      if (!subEvent) {
+        return res.status(404).json({ error: "Sub-event not found" });
+      }
+      res.json({ subEvent });
+    } catch (error) {
+      console.error("Get sub-event error:", error);
+      res.status(500).json({ error: "Failed to get sub-event" });
+    }
+  },
+);
+
+// Create sub-event
+app.post(
+  "/api/admin/events/:eventId/subevents",
+  adminMiddleware,
+  [
+    param("eventId").isUUID(),
+    body("name").trim().isLength({ min: 2, max: 100 }),
+    body("slug")
+      .trim()
+      .isLength({ min: 2, max: 50 })
+      .matches(/^[a-z0-9-]+$/),
+    body("tagline").optional().trim().isLength({ max: 200 }),
+    body("description").optional().trim().isLength({ max: 2000 }),
+    body("posterUrl").optional().trim(),
+    body("rulebookUrl").optional().trim(),
+    body("minMembers").optional().isInt({ min: 1 }),
+    body("maxMembers").optional().isInt({ min: 1 }),
+    body("registrationFee").optional().isFloat({ min: 0 }),
+    body("prizePool").optional().trim(),
+    body("venue").optional().trim(),
+    body("time").optional().trim(),
+    body("coordinatorName").optional().trim(),
+    body("coordinatorPhone").optional().trim(),
+    body("guidelines").optional().trim(),
+    body("judgingCriteria").optional().isArray(),
+  ],
+  handleValidationErrors,
+  async (req, res) => {
+    try {
+      const { eventId } = req.params;
+      const data = req.body;
+
+      // Verify parent event exists
+      const event = await prisma.event.findUnique({ where: { id: eventId } });
+      if (!event) {
+        return res.status(404).json({ error: "Parent event not found" });
+      }
+
+      const subEvent = await prisma.subEvent.create({
+        data: {
+          id: uuidv4(),
+          eventId,
+          name: data.name,
+          slug: data.slug,
+          tagline: data.tagline,
+          description: data.description,
+          posterUrl: data.posterUrl,
+          rulebookUrl: data.rulebookUrl,
+          minMembers: data.minMembers || 1,
+          maxMembers: data.maxMembers || 10,
+          registrationFee: data.registrationFee || 200,
+          prizePool: data.prizePool,
+          date: data.date ? new Date(data.date) : null,
+          time: data.time,
+          venue: data.venue,
+          coordinatorName: data.coordinatorName,
+          coordinatorPhone: data.coordinatorPhone,
+          guidelines: data.guidelines,
+          judgingCriteria: data.judgingCriteria || [],
+          sortOrder: data.sortOrder || 0,
+        },
+      });
+
+      res.json({ success: true, subEvent });
+    } catch (error) {
+      console.error("Create sub-event error:", error);
+      if (error.code === "P2002") {
+        return res
+          .status(400)
+          .json({
+            error:
+              "A sub-event with this slug already exists in this competition",
+          });
+      }
+      res.status(500).json({ error: "Failed to create sub-event" });
+    }
+  },
+);
+
+// Update sub-event
+app.put(
+  "/api/admin/events/:eventId/subevents/:subEventId",
+  adminMiddleware,
+  [
+    param("eventId").isUUID(),
+    param("subEventId").isUUID(),
+    body("name").optional().trim().isLength({ min: 2, max: 100 }),
+    body("tagline").optional().trim().isLength({ max: 200 }),
+    body("description").optional().trim().isLength({ max: 2000 }),
+    body("posterUrl").optional().trim(),
+    body("rulebookUrl").optional().trim(),
+    body("minMembers").optional().isInt({ min: 1 }),
+    body("maxMembers").optional().isInt({ min: 1 }),
+    body("registrationFee").optional().isFloat({ min: 0 }),
+    body("prizePool").optional().trim(),
+    body("venue").optional().trim(),
+    body("time").optional().trim(),
+    body("coordinatorName").optional().trim(),
+    body("coordinatorPhone").optional().trim(),
+    body("guidelines").optional().trim(),
+    body("judgingCriteria").optional().isArray(),
+    body("isActive").optional().isBoolean(),
+    body("sortOrder").optional().isInt({ min: 0 }),
+  ],
+  handleValidationErrors,
+  async (req, res) => {
+    try {
+      const { subEventId } = req.params;
+      const data = req.body;
+
+      const subEvent = await prisma.subEvent.update({
+        where: { id: subEventId },
+        data: {
+          ...(data.name && { name: data.name }),
+          ...(data.tagline !== undefined && { tagline: data.tagline }),
+          ...(data.description !== undefined && {
+            description: data.description,
+          }),
+          ...(data.posterUrl !== undefined && { posterUrl: data.posterUrl }),
+          ...(data.rulebookUrl !== undefined && {
+            rulebookUrl: data.rulebookUrl,
+          }),
+          ...(data.minMembers !== undefined && { minMembers: data.minMembers }),
+          ...(data.maxMembers !== undefined && { maxMembers: data.maxMembers }),
+          ...(data.registrationFee !== undefined && {
+            registrationFee: data.registrationFee,
+          }),
+          ...(data.prizePool !== undefined && { prizePool: data.prizePool }),
+          ...(data.date && { date: new Date(data.date) }),
+          ...(data.time !== undefined && { time: data.time }),
+          ...(data.venue !== undefined && { venue: data.venue }),
+          ...(data.coordinatorName !== undefined && {
+            coordinatorName: data.coordinatorName,
+          }),
+          ...(data.coordinatorPhone !== undefined && {
+            coordinatorPhone: data.coordinatorPhone,
+          }),
+          ...(data.guidelines !== undefined && { guidelines: data.guidelines }),
+          ...(data.judgingCriteria !== undefined && {
+            judgingCriteria: data.judgingCriteria,
+          }),
+          ...(data.isActive !== undefined && { isActive: data.isActive }),
+          ...(data.sortOrder !== undefined && { sortOrder: data.sortOrder }),
+        },
+      });
+
+      res.json({ success: true, subEvent });
+    } catch (error) {
+      console.error("Update sub-event error:", error);
+      res.status(500).json({ error: "Failed to update sub-event" });
+    }
+  },
+);
+
+// Delete sub-event
+app.delete(
+  "/api/admin/events/:eventId/subevents/:subEventId",
+  adminMiddleware,
+  [param("eventId").isUUID(), param("subEventId").isUUID()],
+  handleValidationErrors,
+  async (req, res) => {
+    try {
+      await prisma.subEvent.delete({ where: { id: req.params.subEventId } });
+      res.json({ success: true });
+    } catch (error) {
+      console.error("Delete sub-event error:", error);
+      res.status(500).json({ error: "Failed to delete sub-event" });
+    }
+  },
+);
+
+// Get S3 upload URL for event assets (posters, rulebooks)
+app.post(
+  "/api/admin/events/:eventId/upload-url",
+  adminMiddleware,
+  [
+    param("eventId").isUUID(),
+    body("fileType").isIn([
+      "poster",
+      "rulebook",
+      "subevent-poster",
+      "subevent-rulebook",
+    ]),
+    body("fileName").trim().isLength({ min: 1, max: 255 }),
+    body("contentType").trim().isLength({ min: 1, max: 100 }),
+  ],
+  handleValidationErrors,
+  async (req, res) => {
+    try {
+      const { eventId } = req.params;
+      const { fileType, fileName, contentType } = req.body;
+
+      // Get file extension
+      const ext = fileName.split(".").pop().toLowerCase();
+      const timestamp = Date.now();
+
+      // Determine folder structure
+      let folder;
+      if (fileType === "poster" || fileType === "subevent-poster") {
+        folder = "events/posters";
+      } else {
+        folder = "events/rulebooks";
+      }
+
+      const key = `${folder}/${eventId}/${fileType}-${timestamp}.${ext}`;
+
+      const command = new PutObjectCommand({
+        Bucket: process.env.AWS_S3_BUCKET,
+        Key: key,
+        ContentType: contentType,
+        ServerSideEncryption: "AES256",
+      });
+
+      const uploadUrl = await getSignedUrl(s3Client, command, {
+        expiresIn: 3600,
+      });
+      const publicUrl = `https://${process.env.AWS_S3_BUCKET}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`;
+
+      res.json({
+        success: true,
+        uploadUrl,
+        publicUrl,
+        key,
+      });
+    } catch (error) {
+      console.error("Get upload URL error:", error);
+      res.status(500).json({ error: "Failed to generate upload URL" });
+    }
+  },
+);
+
+// ============================================
+// PUBLIC EVENTS ROUTES (for frontend)
+// ============================================
+
+// Get all active events with sub-events (public)
+app.get("/api/events", async (req, res) => {
+  try {
+    const events = await prisma.event.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      include: {
+        subEvents: {
+          where: { isActive: true },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        },
+      },
+    });
+    res.json({ events });
+  } catch (error) {
+    console.error("Get public events error:", error);
+    res.status(500).json({ error: "Failed to get events" });
+  }
+});
+
+// Get single event by slug (public)
+app.get("/api/events/:slug", async (req, res) => {
+  try {
+    const event = await prisma.event.findFirst({
+      where: {
+        slug: req.params.slug,
+        isActive: true,
+      },
+      include: {
+        subEvents: {
+          where: { isActive: true },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+        },
+      },
+    });
+
+    if (!event) {
+      return res.status(404).json({ error: "Event not found" });
+    }
+
+    res.json({ event });
+  } catch (error) {
+    console.error("Get public event error:", error);
+    res.status(500).json({ error: "Failed to get event" });
+  }
+});
 
 // ============================================
 // ADMIN USERS ROUTES
@@ -2788,10 +3281,13 @@ app.get("/api/admin/scoring/:eventSlug", adminMiddleware, async (req, res) => {
     // Get all paid teams for this event
     const teams = await prisma.team.findMany({
       where: {
-        competition: eventSlug,
+        competitions: {
+          some: { competition: eventSlug }
+        },
         status: "PAID",
       },
       include: {
+        manager: { select: { collegeName: true } },
         scores: {
           where: { round: parseInt(round) },
           include: {
@@ -2899,12 +3395,16 @@ app.get(
       const { round = 1 } = req.query;
 
       // Get all teams with their average scores
+      // Filter by teams that have this competition in their competitions
       const teams = await prisma.team.findMany({
         where: {
-          competition: eventSlug,
+          competitions: {
+            some: { competition: eventSlug }
+          },
           status: "PAID",
         },
         include: {
+          manager: { select: { collegeName: true } },
           scores: {
             where: { round: parseInt(round) },
           },
@@ -2924,7 +3424,7 @@ app.get(
           return {
             id: team.id,
             teamName: team.teamName,
-            collegeName: team.collegeName,
+            collegeName: team.manager?.collegeName || "N/A",
             avgScore: Math.round(avgScore * 10) / 10,
             totalJudges: scores.length,
             scores: {
@@ -2992,7 +3492,9 @@ app.get("/api/judge/pending/:eventSlug", adminMiddleware, async (req, res) => {
     // Get all paid teams that this judge hasn't scored yet
     const allTeams = await prisma.team.findMany({
       where: {
-        competition: eventSlug,
+        competitions: {
+          some: { competition: eventSlug }
+        },
         status: "PAID",
       },
       include: {
@@ -3039,10 +3541,13 @@ app.get("/api/admin/activity", adminMiddleware, async (req, res) => {
       select: {
         id: true,
         teamName: true,
-        competition: true,
         status: true,
         createdAt: true,
         submittedAt: true,
+        competitions: {
+          select: { competition: true },
+          take: 1,
+        },
       },
     });
 
@@ -3051,7 +3556,7 @@ app.get("/api/admin/activity", adminMiddleware, async (req, res) => {
       take: parseInt(limit),
       orderBy: { createdAt: "desc" },
       include: {
-        team: { select: { teamName: true } },
+        manager: { select: { name: true, collegeName: true } },
       },
     });
 
@@ -3073,13 +3578,13 @@ app.get("/api/admin/activity", adminMiddleware, async (req, res) => {
               : `Team "${t.teamName}" started registration`,
         icon:
           t.status === "PAID" ? "✅" : t.status === "SUBMITTED" ? "📝" : "🆕",
-        competition: t.competition,
+        competition: t.competitions?.[0]?.competition || "GENERAL",
         createdAt: t.submittedAt || t.createdAt,
       })),
       ...recentPayments.map((p) => ({
         id: `pay-${p.id}`,
         type: "payment",
-        message: `Payment ${p.status === "SUCCESS" ? "received" : p.status.toLowerCase()} from "${p.team.teamName}" - ₹${p.amount}`,
+        message: `Payment ${p.status === "SUCCESS" ? "received" : p.status.toLowerCase()} from "${p.manager?.name || 'Unknown'}" - ₹${p.amount}`,
         icon:
           p.status === "SUCCESS" ? "💰" : p.status === "FAILED" ? "❌" : "⏳",
         createdAt: p.createdAt,
@@ -3115,10 +3620,13 @@ app.get("/api/admin/announcements", adminMiddleware, async (req, res) => {
 // Get active announcements (public)
 app.get("/api/announcements", async (req, res) => {
   try {
-    const { category } = req.query;
+    const { category, type } = req.query;
     const where = { isActive: true };
     if (category && category !== "ALL") {
       where.OR = [{ category }, { category: "ALL" }];
+    }
+    if (type) {
+      where.type = type;
     }
     const announcements = await prisma.announcement.findMany({
       where,
@@ -3131,10 +3639,32 @@ app.get("/api/announcements", async (req, res) => {
   }
 });
 
+// Get announcements for managers (authenticated)
+app.get("/api/manager/announcements", managerMiddleware, async (req, res) => {
+  try {
+    const { category, type } = req.query;
+    const where = { isActive: true };
+    if (category && category !== "ALL") {
+      where.OR = [{ category }, { category: "ALL" }];
+    }
+    if (type) {
+      where.type = type;
+    }
+    const announcements = await prisma.announcement.findMany({
+      where,
+      orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
+    });
+    res.json({ announcements });
+  } catch (error) {
+    console.error("Get manager announcements error:", error);
+    res.status(500).json({ error: "Failed to get announcements" });
+  }
+});
+
 // Create announcement
 app.post("/api/admin/announcements", adminMiddleware, async (req, res) => {
   try {
-    const { title, content, category, priority, isActive } = req.body;
+    const { title, content, category, priority, isActive, type, attachmentUrl, attachmentName, attachmentType } = req.body;
 
     if (!title || !content) {
       return res.status(400).json({ error: "Title and content are required" });
@@ -3146,7 +3676,11 @@ app.post("/api/admin/announcements", adminMiddleware, async (req, res) => {
         content,
         category: category || "ALL",
         priority: priority || "NORMAL",
+        type: type || "ANNOUNCEMENT",
         isActive: isActive !== false,
+        attachmentUrl: attachmentUrl || null,
+        attachmentName: attachmentName || null,
+        attachmentType: attachmentType || null,
       },
     });
     res.status(201).json({ announcement });
@@ -3160,7 +3694,7 @@ app.post("/api/admin/announcements", adminMiddleware, async (req, res) => {
 app.put("/api/admin/announcements/:id", adminMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, content, category, priority, isActive } = req.body;
+    const { title, content, category, priority, isActive, type, attachmentUrl, attachmentName, attachmentType } = req.body;
 
     const announcement = await prisma.announcement.update({
       where: { id },
@@ -3169,7 +3703,11 @@ app.put("/api/admin/announcements/:id", adminMiddleware, async (req, res) => {
         ...(content && { content }),
         ...(category && { category }),
         ...(priority && { priority }),
+        ...(type && { type }),
         ...(typeof isActive === "boolean" && { isActive }),
+        ...(attachmentUrl !== undefined && { attachmentUrl }),
+        ...(attachmentName !== undefined && { attachmentName }),
+        ...(attachmentType !== undefined && { attachmentType }),
       },
     });
     res.json({ announcement });
@@ -3194,6 +3732,125 @@ app.delete(
     }
   },
 );
+
+// Upload file for announcement/guideline
+app.post(
+  "/api/admin/announcements/upload",
+  adminMiddleware,
+  upload.single("file"),
+  async (req, res) => {
+    try {
+      const file = req.file;
+      if (!file) {
+        return res.status(400).json({ error: "No file uploaded" });
+      }
+
+      // Generate file key
+      const extension = file.originalname.split(".").pop().toLowerCase();
+      const timestamp = Date.now();
+      const sanitizedName = file.originalname.replace(/[^a-zA-Z0-9.-]/g, "_");
+      const key = `announcements/${timestamp}-${sanitizedName}`;
+
+      // Upload to S3 with public-read ACL for announcements
+      const command = new PutObjectCommand({
+        Bucket: process.env.AWS_S3_BUCKET,
+        Key: key,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+      });
+
+      await s3Client.send(command);
+
+      // Generate presigned URL for immediate access (7 days)
+      const getCommand = new GetObjectCommand({
+        Bucket: process.env.AWS_S3_BUCKET,
+        Key: key,
+      });
+      const presignedUrl = await getSignedUrl(s3Client, getCommand, { expiresIn: 604800 });
+
+      res.json({
+        success: true,
+        url: presignedUrl,
+        key: key, // Store this in DB for regenerating URLs
+        name: file.originalname,
+        type: extension,
+        size: file.size,
+      });
+    } catch (error) {
+      console.error("Upload announcement file error:", error);
+      res.status(500).json({ error: "Failed to upload file" });
+    }
+  }
+);
+
+// Get presigned download URL for any S3 file
+app.post("/api/uploads/presigned-download", adminMiddleware, async (req, res) => {
+  try {
+    const { key } = req.body;
+
+    if (!key) {
+      return res.status(400).json({ error: "File key is required" });
+    }
+
+    // Clean the key if it's a full URL
+    let cleanKey = key;
+    if (key.includes("amazonaws.com/")) {
+      cleanKey = key.split("amazonaws.com/")[1].split("?")[0];
+    }
+    // Decode URL encoded characters
+    cleanKey = decodeURIComponent(cleanKey);
+
+    const command = new GetObjectCommand({
+      Bucket: process.env.AWS_S3_BUCKET,
+      Key: cleanKey,
+    });
+    const presignedUrl = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
+
+    res.json({ 
+      success: true, 
+      url: presignedUrl,
+    });
+  } catch (error) {
+    console.error("Get presigned download URL error:", error);
+    res.status(500).json({ error: "Failed to get download URL" });
+  }
+});
+
+// Get fresh presigned URL for announcement attachment
+app.get("/api/announcements/attachment/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const announcement = await prisma.announcement.findUnique({
+      where: { id },
+      select: { attachmentUrl: true, attachmentName: true },
+    });
+
+    if (!announcement || !announcement.attachmentUrl) {
+      return res.status(404).json({ error: "Attachment not found" });
+    }
+
+    // Extract key from URL or use stored key
+    let key = announcement.attachmentUrl;
+    if (key.includes("amazonaws.com/")) {
+      key = key.split("amazonaws.com/")[1].split("?")[0];
+    }
+
+    const command = new GetObjectCommand({
+      Bucket: process.env.AWS_S3_BUCKET,
+      Key: key,
+    });
+    const presignedUrl = await getSignedUrl(s3Client, command, { expiresIn: 3600 });
+
+    res.json({ 
+      success: true, 
+      url: presignedUrl,
+      name: announcement.attachmentName,
+    });
+  } catch (error) {
+    console.error("Get attachment URL error:", error);
+    res.status(500).json({ error: "Failed to get attachment URL" });
+  }
+});
 
 // Send announcement via email to all participants
 app.post(
@@ -3443,8 +4100,8 @@ app.get("/api/admin/reports", adminMiddleware, async (req, res) => {
     const conversionRate =
       submittedTeams > 0 ? Math.round((paidTeams / submittedTeams) * 100) : 0;
 
-    // Category breakdown
-    const categoryStats = await prisma.team.groupBy({
+    // Category breakdown (from TeamCompetition table)
+    const categoryStats = await prisma.teamCompetition.groupBy({
       by: ["competition"],
       where: dateFilter,
       _count: { id: true },
@@ -3455,8 +4112,8 @@ app.get("/api/admin/reports", adminMiddleware, async (req, res) => {
       (a, b) => b._count.id - a._count.id,
     )[0];
 
-    // Top colleges
-    const collegeStats = await prisma.team.groupBy({
+    // Top colleges (from Manager table, grouped by collegeName)
+    const collegeStats = await prisma.manager.groupBy({
       by: ["collegeName"],
       where: dateFilter,
       _count: { id: true },

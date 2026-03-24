@@ -6,7 +6,7 @@ import {
   useNavigate,
   Navigate,
 } from "react-router-dom";
-import NavBar from "./components/NavBar";
+import PublicNavBar from "./components/PublicNavBar";
 import HeroSection from "./sections/HeroSection";
 import { ScrollSmoother, ScrollTrigger } from "gsap/all";
 import gsap from "gsap";
@@ -26,9 +26,10 @@ import PaymentCallbackPage from "./components/PaymentCallbackPage";
 import useAuthStore from "./store/authStore";
 
 // Manager components
-import ManagerAuthPage from "./components/ManagerAuthPage";
-import ManagerDashboard from "./components/ManagerDashboard";
-import TeamRegistrationForm from "./components/TeamRegistrationForm";
+// Manager portal (temporarily disabled)
+// import ManagerAuthPage from "./components/ManagerAuthPage";
+// import ManagerDashboard from "./components/ManagerDashboard";
+// import TeamRegistrationForm from "./components/TeamRegistrationForm";
 
 // Admin components
 import AdminLayout from "./components/admin/AdminLayout";
@@ -37,11 +38,11 @@ import TeamsManagement from "./components/admin/TeamsManagement";
 import EventsManagement from "./components/admin/EventsManagement";
 import PaymentsManagement from "./components/admin/PaymentsManagement";
 import AnnouncementsManagement from "./components/admin/AnnouncementsManagement";
+import GuidelinesManagement from "./components/admin/GuidelinesManagement";
 import AdminSettings from "./components/admin/AdminSettings";
 import ReportsAnalytics from "./components/admin/ReportsAnalytics";
 import JudgesAndScores from "./components/admin/JudgesAndScores";
 import JudgePortal from "./components/admin/JudgePortal";
-import ChatBox from "./components/ChatBox";
 import EventsPage from "./components/EventsPage";
 import CompetitionDetailsPage from "./components/CompetitionDetailsPage";
 import EventDetailsPage from "./components/EventDetailsPage";
@@ -59,7 +60,7 @@ const HomePage = () => {
 
   return (
     <>
-      <NavBar />
+      <PublicNavBar variant="dark" animate={true} animationDelay={4.5} />
       <div id="smooth-wrapper">
         <div id="smooth-content">
           <HeroSection />
@@ -110,16 +111,16 @@ const AdminProtectedRoute = ({ children }) => {
   return children;
 };
 
-// Manager Protected Route
-const ManagerProtectedRoute = ({ children }) => {
-  const { isAuthenticated, user } = useAuthStore();
-
-  if (!isAuthenticated || user?.type !== "manager") {
-    return <Navigate to="/manager/login" replace />;
-  }
-
-  return children;
-};
+// Manager Protected Route (disabled while manager portal is commented out)
+// const ManagerProtectedRoute = ({ children }) => {
+//   const { isAuthenticated, user } = useAuthStore();
+//
+//   if (!isAuthenticated || user?.type !== "manager") {
+//     return <Navigate to="/manager/login" replace />;
+//   }
+//
+//   return children;
+// };
 
 // Admin Dashboard Page Layout - wrapped with AdminLayout
 const AdminPageWrapper = () => {
@@ -140,6 +141,7 @@ const RegistrationNavBar = ({ isAdmin = false }) => {
     navigate("/");
   };
 
+  // Registration now handled via Unstop; manager links commented out for reuse later
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-main-bg/95 backdrop-blur-sm border-b border-milk/10">
       <div className="max-w-7xl mx-auto px-4 md:px-8">
@@ -164,7 +166,8 @@ const RegistrationNavBar = ({ isAdmin = false }) => {
             >
               Home
             </Link>
-            {!isAdmin && (
+            {/* Manager portal links disabled */}
+            {/* {!isAdmin && (
               <>
                 <Link
                   to="/manager/register"
@@ -179,6 +182,16 @@ const RegistrationNavBar = ({ isAdmin = false }) => {
                   Dashboard
                 </Link>
               </>
+            )} */}
+            {!isAdmin && (
+              <a
+                href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+                target="_blank"
+                rel="noreferrer"
+                className="text-milk/70 hover:text-milk font-bold text-sm uppercase tracking-wide transition-colors"
+              >
+                Register on Unstop
+              </a>
             )}
             {isAuthenticated ? (
               <div className="flex items-center gap-3">
@@ -197,12 +210,14 @@ const RegistrationNavBar = ({ isAdmin = false }) => {
                 Logout
               </button>
             ) : (
-              <Link
-                to="/manager/login"
+              <a
+                href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+                target="_blank"
+                rel="noreferrer"
                 className="px-4 py-2 bg-gradient-to-r from-light-brown to-mid-brown text-white font-bold text-sm uppercase rounded-lg hover:shadow-lg transition-all"
               >
-                Login
-              </Link>
+                Register on Unstop
+              </a>
             )}
           </div>
         </div>
@@ -227,7 +242,8 @@ const App = () => {
             element={<EventDetailsPage />}
           />
 
-          {/* Legacy routes - keeping for backward compatibility */}
+          {/* Legacy manager routes and manager portal temporarily disabled */}
+          {/**
           <Route
             path="/register"
             element={<Navigate to="/manager/register" replace />}
@@ -241,7 +257,6 @@ const App = () => {
             element={<Navigate to="/manager/dashboard" replace />}
           />
 
-          {/* Manager Routes */}
           <Route
             path="/manager/login"
             element={<ManagerAuthPage mode="login" />}
@@ -274,6 +289,7 @@ const App = () => {
               </ManagerProtectedRoute>
             }
           />
+          */}
 
           {/* Admin Routes */}
           <Route path="/admin/login" element={<LoginPage isAdmin />} />
@@ -283,6 +299,7 @@ const App = () => {
             <Route path="events" element={<EventsManagement />} />
             <Route path="payments" element={<PaymentsManagement />} />
             <Route path="announcements" element={<AnnouncementsManagement />} />
+            <Route path="guidelines" element={<GuidelinesManagement />} />
             <Route path="judges" element={<JudgesAndScores />} />
             <Route path="judge-portal" element={<JudgePortal />} />
             <Route path="reports" element={<ReportsAnalytics />} />
@@ -291,9 +308,6 @@ const App = () => {
 
           <Route path="/payment-callback" element={<PaymentCallbackPage />} />
         </Routes>
-
-        {/* Global ChatBox - appears on all pages */}
-        <ChatBox />
       </main>
     </BrowserRouter>
   );
