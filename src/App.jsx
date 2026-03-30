@@ -44,7 +44,6 @@ import ReportsAnalytics from "./components/admin/ReportsAnalytics";
 import JudgesAndScores from "./components/admin/JudgesAndScores";
 import JudgePortal from "./components/admin/JudgePortal";
 import EventsPage from "./components/EventsPage";
-import CompetitionDetailsPage from "./components/CompetitionDetailsPage";
 import EventDetailsPage from "./components/EventDetailsPage";
 
 gsap.registerPlugin(ScrollTrigger, ScrollSmoother);
@@ -185,12 +184,12 @@ const RegistrationNavBar = ({ isAdmin = false }) => {
             )} */}
             {!isAdmin && (
               <a
-                href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+                href="https://app.macbease.com/tickets/69c0d7ab34b336354eee722d"
                 target="_blank"
                 rel="noreferrer"
                 className="text-milk/70 hover:text-milk font-bold text-sm uppercase tracking-wide transition-colors"
               >
-                Register on Unstop
+                Register on MacBease
               </a>
             )}
             {isAuthenticated ? (
@@ -211,12 +210,12 @@ const RegistrationNavBar = ({ isAdmin = false }) => {
               </button>
             ) : (
               <a
-                href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+                href="https://app.macbease.com/tickets/69c0d7ab34b336354eee722d"
                 target="_blank"
                 rel="noreferrer"
                 className="px-4 py-2 bg-gradient-to-r from-light-brown to-mid-brown text-white font-bold text-sm uppercase rounded-lg hover:shadow-lg transition-all"
               >
-                Register on Unstop
+                Register on MacBease
               </a>
             )}
           </div>
@@ -233,14 +232,7 @@ const App = () => {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/events" element={<EventsPage />} />
-          <Route
-            path="/events/:competitionId"
-            element={<CompetitionDetailsPage />}
-          />
-          <Route
-            path="/events/:competitionId/:eventId"
-            element={<EventDetailsPage />}
-          />
+          <Route path="/events/:eventId" element={<EventDetailsPage />} />
 
           {/* Legacy manager routes and manager portal temporarily disabled */}
           {/**

@@ -1,70 +1,47 @@
-// Events Page - Connected to API
+// Events Page - Static from shared events data
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import PublicNavBar from "./PublicNavBar";
-import { getEvents } from "../services/api";
+import { eventsFlat } from "../../shared/eventsData.js";
 
 const EventsPage = () => {
-  const [competitions, setCompetitions] = useState([]);
+  const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    const fetchEvents = async () => {
-      try {
-        setLoading(true);
-        const data = await getEvents();
-        // Transform API data to match component structure
-        const transformed = (data.events || []).map((event) => ({
-          id: event.slug,
-          name: event.name,
-          tagline: event.tagline || "",
-          icon: event.icon || "🎭",
-          poster: event.posterUrl,
-          description: event.description || "",
-          totalPrize: event.totalPrize || "TBD",
-          color: event.color,
-          events: (event.subEvents || []).map((sub) => ({
-            id: sub.slug,
-            name: sub.name,
-            tagline: sub.tagline || "",
-            poster: sub.posterUrl,
-            description: sub.description || "",
-            minMembers: sub.minMembers,
-            maxMembers: sub.maxMembers,
-            registrationFee: sub.registrationFee,
-            prizePool: sub.prizePool || "TBD",
-            date: sub.date
-              ? new Date(sub.date).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })
-              : "TBD",
-            time: sub.time || "TBD",
-            venue: sub.venue || "TBD",
-            coordinator: {
-              name: sub.coordinatorName || "TBD",
-              phone: sub.coordinatorPhone || "TBD",
-            },
-            guidelines: sub.guidelines
-              ? sub.guidelines.split("\n").filter(Boolean)
-              : [],
-            judgingCriteria: sub.judgingCriteria || [],
-            rulebookUrl: sub.rulebookUrl,
-          })),
-        }));
-        setCompetitions(transformed);
-      } catch (err) {
-        console.error("Failed to fetch events:", err);
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchEvents();
+    try {
+      setLoading(true);
+      const transformed = eventsFlat.map((event) => ({
+        id: event.slug,
+        name: event.name,
+        tagline: event.tagline || "",
+        icon: event.competition?.icon || event.icon || "🎭",
+        poster: event.posterUrl,
+        description: event.description || "",
+        totalPrize: event.prizePool || event.competition?.totalPrize || "TBD",
+        registrationFee: event.registrationFee,
+        minMembers: event.minMembers,
+        maxMembers: event.maxMembers,
+        date: event.date
+          ? new Date(event.date).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })
+          : "TBD",
+        time: event.time || "TBD",
+        venue: event.venue || "TBD",
+      }));
+      setEvents(transformed);
+    } catch (err) {
+      console.error("Failed to load events:", err);
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useGSAP(() => {
@@ -116,7 +93,7 @@ const EventsPage = () => {
     });
   }, [loading]);
 
-  const totalEvents = competitions.reduce((acc, c) => acc + c.events.length, 0);
+  const totalEvents = events.length;
 
   if (loading) {
     return (
@@ -200,7 +177,7 @@ const EventsPage = () => {
           <p className="text-dark-brown/60 text-lg font-paragraph max-w-xl mx-auto">
             <span className="inline-flex items-center gap-2 px-3 py-1 bg-dark-brown/5 rounded-full mr-2">
               <span className="w-2 h-2 bg-light-brown rounded-full animate-pulse" />
-              {competitions.length} competitions
+              {totalEvents} events
             </span>
             {/* <span className="inline-flex items-center gap-2 px-3 py-1 bg-dark-brown/5 rounded-full mr-2">
               <span
@@ -223,7 +200,7 @@ const EventsPage = () => {
       {/* Competitions Grid */}
       <div className="max-w-7xl mx-auto px-6 pb-20">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {competitions.map((comp, index) => (
+          {events.map((comp, index) => (
             <Link
               key={comp.id}
               to={`/events/${comp.id}`}
@@ -263,7 +240,10 @@ const EventsPage = () => {
                       {comp.events.length} Events
                     </span> */}
                     <span className="text-milk/80 font-semibold tracking-wide">
-                      ₹{comp.totalPrize}
+                      Fee: ₹{comp.registrationFee ?? "TBD"}
+                    </span>
+                    <span className="text-milk/80 font-semibold tracking-wide">
+                      Team: {comp.minMembers}–{comp.maxMembers}
                     </span>
                   </div>
                   {/* Explore Button */}

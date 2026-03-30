@@ -4,7 +4,7 @@ import gsap from "gsap";
 import { useRef, useState, useEffect } from "react";
 import { useMediaQuery } from "react-responsive";
 import { Link } from "react-router-dom";
-import { getEvents } from "../services/api";
+import { eventsFlat } from "../../shared/eventsData.js";
 
 const FlavorSlider = () => {
   const sliderRef = useRef();
@@ -56,34 +56,26 @@ const FlavorSlider = () => {
   }, [isMobile, currentIndex, slides.length]);
 
   useEffect(() => {
-    const fetchCompetitions = async () => {
-      try {
-        const data = await getEvents();
-        const rotationPool = flavorlists.map((f) => f.rotation || "");
+    try {
+      const rotationPool = flavorlists.map((f) => f.rotation || "");
 
-        const mapped = (data.events || []).map((event, idx) => {
-          const fallback = flavorlists[idx % flavorlists.length];
-          return {
-            name: event.name,
-            src:
-              event.posterUrl ||
-              event.subEvents?.[0]?.posterUrl ||
-              fallback.src,
-            rotation: rotationPool[idx % rotationPool.length],
-            slug: event.slug,
-          };
-        });
+      const mapped = eventsFlat.map((event, idx) => {
+        const fallback = flavorlists[idx % flavorlists.length];
+        return {
+          name: event.name,
+          src: event.posterUrl || fallback.src,
+          rotation: rotationPool[idx % rotationPool.length],
+          slug: event.slug,
+        };
+      });
 
-        if (mapped.length) {
-          setSlides(mapped);
-          setCurrentIndex(0);
-        }
-      } catch (err) {
-        console.error("Failed to load competitions for slider", err);
+      if (mapped.length) {
+        setSlides(mapped);
+        setCurrentIndex(0);
       }
-    };
-
-    fetchCompetitions();
+    } catch (err) {
+      console.error("Failed to load competitions for slider", err);
+    }
   }, []);
 
   useGSAP(() => {

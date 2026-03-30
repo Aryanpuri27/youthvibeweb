@@ -256,12 +256,12 @@ const PublicNavBar = ({
             <div className="hidden lg:flex items-center gap-3 z-10">
               {/* Manager auth UI disabled; direct users to Unstop registration */}
               <a
-                href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+                href="https://app.macbease.com/tickets/69c0d7ab34b336354eee722d"
                 target="_blank"
                 rel="noreferrer"
                 className={`group relative px-6 py-2.5 ${colors.loginBg} font-semibold text-sm uppercase tracking-wider rounded-full overflow-hidden transition-all duration-300`}
               >
-                <span className="relative z-10">Register on Unstop</span>
+                <span className="relative z-10">Register on MacBease</span>
               </a>
             </div>
 
@@ -342,13 +342,13 @@ const PublicNavBar = ({
           >
             {/* Manager auth UI disabled; direct users to Unstop registration */}
             <a
-              href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+              href="https://app.macbease.com/tickets/69c0d7ab34b336354eee722d"
               target="_blank"
               rel="noreferrer"
               onClick={() => setIsMobileMenuOpen(false)}
               className={`block w-full py-3.5 ${colors.loginBg} font-semibold text-sm uppercase tracking-wider rounded-xl text-center`}
             >
-              Register on Unstop
+              Register on MacBease
             </a>
           </div>
         </div>

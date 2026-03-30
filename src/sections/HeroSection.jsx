@@ -33,7 +33,7 @@ const HeroSection = () => {
           clipPath: "polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%)",
           ease: "circ.out",
         },
-        "-=0.5"
+        "-=0.5",
       )
       .from(
         titleSplit.chars,
@@ -42,7 +42,7 @@ const HeroSection = () => {
           stagger: 0.02,
           ease: "power2.out",
         },
-        "-=0.5"
+        "-=0.5",
       );
 
     const heroTl = gsap.timeline({
@@ -112,9 +112,11 @@ const HeroSection = () => {
             A CULTURAL MOVEMENT <br /> IGNITING PASSION & CREATIVITY
           </h2>
 
-          <div className="hero-button">
-            <p>Join the Movement</p>
-          </div>
+          <a href="https://app.macbease.com/tickets/69c0d7ab34b336354eee722d">
+            <div className="hero-button">
+              <p>Join the Movement</p>
+            </div>
+          </a>
         </div>
       </div>
     </section>

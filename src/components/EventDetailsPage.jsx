@@ -5,14 +5,14 @@ import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import PublicNavBar from "./PublicNavBar";
-import { getEventBySlug } from "../services/api";
+import { eventsFlat } from "../../shared/eventsData.js";
 
 gsap.registerPlugin(ScrollTrigger);
 ScrollTrigger.config({ limitCallbacks: true });
 ScrollTrigger.defaults({ invalidateOnRefresh: true, fastScrollEnd: true });
 
 const EventDetailsPage = () => {
-  const { competitionId, eventId } = useParams();
+  const { eventId } = useParams();
   const [competition, setCompetition] = useState(null);
   const [event, setEvent] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -24,64 +24,59 @@ const EventDetailsPage = () => {
     const fetchEventDetails = async () => {
       try {
         setLoading(true);
-        const data = await getEventBySlug(competitionId);
-
-        // Transform competition data
-        const transformedCompetition = {
-          id: data.event.slug,
-          name: data.event.name,
-          icon: data.event.icon || "🎭",
-          registrationFee:
-            data.event.basePrice ?? data.event.pricePerMember ?? "TBD",
-          totalPrize: data.event.totalPrize || "TBD",
-        };
-        setCompetition(transformedCompetition);
-
-        // Find and transform the specific sub-event
-        const subEvent = data.event.subEvents?.find((s) => s.slug === eventId);
-        if (subEvent) {
-          setEvent({
-            id: subEvent.slug,
-            name: subEvent.name,
-            tagline: subEvent.tagline || "",
-            poster: subEvent.posterUrl,
-            description: subEvent.description || "",
-            minMembers: subEvent.minMembers,
-            maxMembers: subEvent.maxMembers,
-            registrationFee:
-              data.event.basePrice ?? subEvent.registrationFee ?? "TBD",
-            prizePool: data.event.totalPrize || subEvent.prizePool || "TBD",
-            date: subEvent.date
-              ? new Date(subEvent.date).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })
-              : "TBD",
-            time: subEvent.time || "TBD",
-            venue: subEvent.venue || "TBD",
-            duration: subEvent.duration || "TBD",
-            deadline: subEvent.deadline
-              ? new Date(subEvent.deadline).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })
-              : "TBA",
-            coordinator: {
-              name: subEvent.coordinatorName || "TBD",
-              phone: subEvent.coordinatorPhone || "TBD",
-            },
-            guidelines: subEvent.guidelines
-              ? subEvent.guidelines.split("\n").filter(Boolean)
-              : [],
-            judgingCriteria: subEvent.judgingCriteria || [],
-            rulebookUrl: subEvent.rulebookUrl,
-            prizes: subEvent.prizes || {},
-          });
-        } else {
-          setError("Sub-event not found");
+        const found = eventsFlat.find((e) => e.slug === eventId);
+        if (!found) {
+          setError("Event not found");
+          return;
         }
+
+        const compMeta = found.competition || {};
+        setCompetition({
+          id: compMeta.slug || found.slug,
+          name: compMeta.name || found.name,
+          icon: compMeta.icon || found.icon || "🎭",
+          registrationFee: found.registrationFee ?? compMeta.basePrice ?? "TBD",
+          totalPrize: found.prizePool || compMeta.totalPrize || "TBD",
+        });
+
+        setEvent({
+          id: found.slug,
+          name: found.name,
+          tagline: found.tagline || "",
+          poster: found.posterUrl,
+          description: found.description || "",
+          minMembers: found.minMembers,
+          maxMembers: found.maxMembers,
+          registrationFee: found.registrationFee ?? compMeta.basePrice ?? "TBD",
+          prizePool: found.prizePool || compMeta.totalPrize || "TBD",
+          date: found.date
+            ? new Date(found.date).toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })
+            : "TBD",
+          time: found.time || "TBD",
+          venue: found.venue || "TBD",
+          duration: found.duration || "TBD",
+          deadline: found.deadline
+            ? new Date(found.deadline).toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })
+            : "TBA",
+          coordinator: {
+            name: found.coordinatorName || "TBD",
+            phone: found.coordinatorPhone || "TBD",
+          },
+          guidelines: found.guidelines
+            ? found.guidelines.split("\n").filter(Boolean)
+            : [],
+          judgingCriteria: found.judgingCriteria || [],
+          rulebookUrl: found.rulebookUrl,
+          prizes: found.prizes || {},
+        });
       } catch (err) {
         console.error("Failed to fetch event details:", err);
         setError(err.message);
@@ -90,7 +85,7 @@ const EventDetailsPage = () => {
       }
     };
     fetchEventDetails();
-  }, [competitionId, eventId]);
+  }, [eventId]);
 
   useGSAP(() => {
     if (!event || loading) return;
@@ -270,13 +265,6 @@ const EventDetailsPage = () => {
                 Events
               </Link>
               <span className="text-milk/40">→</span>
-              <Link
-                to={`/events/${competition.id}`}
-                className="hover:text-milk transition-colors"
-              >
-                {competition.name}
-              </Link>
-              <span className="text-milk/40">→</span>
               <span className="text-milk">{event.name}</span>
             </div>
 
@@ -305,9 +293,9 @@ const EventDetailsPage = () => {
             {/* Quick Stats Pills */}
             <div className="flex flex-wrap gap-3">
               <div className="px-4 py-2 bg-milk/10 backdrop-blur-sm rounded-full border border-milk/20 flex items-center gap-2">
-                <span className="text-light-brown">📅</span>
+                <span className="text-light-brown">💰</span>
                 <span className="text-milk font-medium text-sm">
-                  {event.date}
+                  Fee: ₹{event.registrationFee}
                 </span>
               </div>
               <div className="px-4 py-2 bg-milk/10 backdrop-blur-sm rounded-full border border-milk/20 flex items-center gap-2">
@@ -613,12 +601,12 @@ const EventDetailsPage = () => {
 
                 {/* CTA Button */}
                 <a
-                  href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+                  href="https://app.macbease.com/tickets/69c0d7ab34b336354eee722d"
                   target="_blank"
                   rel="noreferrer"
                   className="block w-full py-4 bg-gradient-to-r from-dark-brown to-mid-brown text-milk font-bold text-center text-lg rounded-xl hover:shadow-xl hover:scale-[1.02] transition-all duration-300 relative overflow-hidden group"
                 >
-                  <span className="relative z-10">Register on Unstop</span>
+                  <span className="relative z-10">Register on MacBease</span>
                   <div className="absolute inset-0 bg-gradient-to-r from-mid-brown to-dark-brown opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
                 </a>
 

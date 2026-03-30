@@ -79,7 +79,7 @@ const FooterSection = () => {
                 TEDxLPU
               </a>
               <a
-                href="https://unstop.com/college-fests/youthvibe-2026-lovely-professional-university-lpu-punjab-446710"
+                href="https://app.macbease.com/tickets/69c0d7ab34b336354eee722d"
                 target="_blank"
                 rel="noreferrer"
                 className="hover:text-orange-300 cursor-pointer transition-colors"

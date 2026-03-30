@@ -6,14 +6,30 @@ const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:3000/api";
 const USE_STATIC_EVENTS = true; // serve events/sub-events from seed data instead of backend
 
-const normalizeCompetition = (competition) => ({
-  ...competition,
-  subEvents: (competition.subEvents || []).map((sub) => ({
-    coordinatorName: "Prasoon Sharma",
-    coordinatorPhone: "+91 72520 19809",
-    ...sub,
-  })),
+const normalizeEvent = (event) => ({
+  coordinatorName: "Prasoon Sharma",
+  coordinatorPhone: "+91 72520 19809",
+  ...event,
 });
+
+const buildStaticEvents = () =>
+  competitionsData.flatMap((competition) =>
+    (competition.subEvents || []).map((sub) =>
+      normalizeEvent({
+        ...sub,
+        competition: {
+          name: competition.name,
+          slug: competition.slug,
+          icon: competition.icon,
+          color: competition.color,
+          totalPrize: competition.totalPrize,
+          basePrice: competition.basePrice,
+          posterUrl: competition.posterUrl,
+        },
+        subEvents: [],
+      }),
+    ),
+  );
 
 /**
  * Generic fetch wrapper with error handling
@@ -517,7 +533,7 @@ export async function exportRegistrations(competition) {
  */
 export async function getEvents() {
   if (USE_STATIC_EVENTS) {
-    return { events: competitionsData.map(normalizeCompetition) };
+    return { events: buildStaticEvents() };
   }
   return apiRequest("/events");
 }
@@ -527,11 +543,11 @@ export async function getEvents() {
  */
 export async function getEventBySlug(slug) {
   if (USE_STATIC_EVENTS) {
-    const competition = competitionsData.find((c) => c.slug === slug);
-    if (!competition) {
+    const event = buildStaticEvents().find((c) => c.slug === slug);
+    if (!event) {
       throw new Error("Event not found");
     }
-    return { event: normalizeCompetition(competition) };
+    return { event };
   }
   return apiRequest(`/events/${slug}`);
 }
